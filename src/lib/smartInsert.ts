@@ -37,6 +37,16 @@ export function normLine(l: string): string {
 }
 
 /** nomes das seções a criar quando o bloco ainda não tem a do tipo (usa os que a nota já usa) */
+const foldName = (s: string) =>
+  s
+    .replace(/^#+\s*/, '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\s+/g, '')
+    .toLowerCase();
+/** nomes genéricos de receitas/despesas: casam pelo tipo com a seção do bloco (#Despesas ↔ #Gastos) */
+const GENERIC = /^(receitas?|despesas?|gastos?|ganhos?|entradas?|saidas?|rendas?|custos?|income|incomes|expenses?|revenue|costs?|ingresos?|egresos?|gastos?)$/;
+
 export interface SectionNames {
   income: string;
   expense: string;
@@ -63,12 +73,17 @@ export function insertIntoSections(
     return true;
   });
   const secs: Sec[] = [];
+  /** todas as seções do bloco pelo nome (também as sem tipo: #Transporte, #Equipe…) */
+  const byName = new Map<string, Sec>();
   let cur: Sec | null = null;
   lines.forEach((l, i) => {
     const r = results[i];
     if (r?.kind === 'header') {
-      cur = r.section && r.tone ? { tone: r.tone, name: r.section, after: i } : null;
-      if (cur) secs.push(cur);
+      cur = r.section ? { tone: r.tone as Kind, name: r.section, after: i } : null;
+      if (cur) {
+        byName.set(foldName(r.section!), cur);
+        if (r.tone) secs.push(cur);
+      }
       return;
     }
     if (!cur) return;
@@ -78,8 +93,11 @@ export function insertIntoSections(
   const has = (k: Kind) => secs.find((s) => s.tone === k);
 
   // limpa o que veio: títulos e totais que já existem no bloco saem; itens herdam o tipo do título
-  const items: Incoming[] = [];
+  const items: (Incoming & { into?: Sec | string })[] = [];
   let headerTone: Kind | undefined;
+  /** seção nomeada que está recebendo os próximos itens (ditada ou vinda da IA) */
+  let into: Sec | string | undefined;
+  const explicit = new Map<string, string[]>();
   const incomingHeads = new Set<Kind>();
   for (const it of incoming) {
     const l = it.line;
@@ -89,7 +107,17 @@ export function insertIntoSections(
       continue;
     }
     const head = l.match(/^\s*#+\s*([^\n]*)$/);
+    if (head && !GENERIC.test(foldName(head[1]))) {
+      // seção com nome próprio ("#Transporte", "#Equipe"): a que já existe recebe; senão, cria
+      const name = head[1].trim();
+      const sec = byName.get(foldName(name));
+      into = sec ?? name.replace(/\s+/g, '');
+      if (!sec && !explicit.has(into as string)) explicit.set(into as string, []);
+      headerTone = undefined;
+      continue;
+    }
     if (head) {
+      into = undefined;
       headerTone = classifyTerm(head[1]);
       if (headerTone) incomingHeads.add(headerTone);
       if (headerTone && has(headerTone)) continue;
@@ -98,6 +126,10 @@ export function insertIntoSections(
     }
     // totais que vêm junto com um título repetido (a IA refez a seção) saem; fórmulas soltas ficam
     if (secs.length && headerTone && has(headerTone) && AGG_LINE.test(l)) continue;
+    if (into && !AGG_LINE.test(l)) {
+      items.push({ line: l, into });
+      continue;
+    }
     items.push({ line: l, tone: it.tone ?? headerTone ?? classifyTerm(l) });
   }
 
@@ -106,6 +138,11 @@ export function insertIntoSections(
   // receitas/despesas sem seção no bloco: cria a seção (com os nomes que a nota já usa) e o total
   const created = new Map<Kind, string[]>();
   for (const it of items) {
+    if (it.into) {
+      if (typeof it.into === 'string') explicit.get(it.into)!.push(it.line);
+      else bySec.set(it.into, [...(bySec.get(it.into) ?? []), it.line]);
+      continue;
+    }
     const s = it.tone && !it.formula ? has(it.tone) : undefined;
     if (s) bySec.set(s, [...(bySec.get(s) ?? []), it.line]);
     else if (it.tone && !it.formula && !incomingHeads.has(it.tone) && !/^\s*#/.test(it.line)) created.set(it.tone, [...(created.get(it.tone) ?? []), it.line]);
@@ -123,11 +160,19 @@ export function insertIntoSections(
   const order = [...bySec.entries()].sort((a, b) => b[0].after - a[0].after);
   for (const [s, add] of order) lines.splice(s.after + 1, 0, ...add);
   let out = lines.join('\n');
+  for (const [name, add] of explicit) {
+    if (newSecs.length || out.trim()) newSecs.push('');
+    newSecs.push(`#${name}`, ...add, ...(add.length ? [`Total #${name}`] : []));
+  }
   if (newSecs.length) out = out.replace(/\s+$/, '') + (out.trim() ? '\n' : '') + newSecs.join('\n');
   if (rest.length) out = out.replace(/\s+$/, '') + (out.trim() ? '\n' : '') + rest.join('\n');
   return {
     text: out,
-    placed: [...[...bySec.entries()].map(([s, a]) => ({ name: s.name, n: a.length })), ...[...created.entries()].map(([k, a]) => ({ name: k === 'income' ? names.income : names.expense, n: a.length }))],
+    placed: [
+      ...[...bySec.entries()].map(([s, a]) => ({ name: s.name, n: a.length })),
+      ...[...created.entries()].map(([k, a]) => ({ name: k === 'income' ? names.income : names.expense, n: a.length })),
+      ...[...explicit.entries()].map(([name, a]) => ({ name, n: a.length })),
+    ],
     skipped,
   };
 }

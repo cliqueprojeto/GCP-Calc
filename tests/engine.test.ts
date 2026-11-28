@@ -654,3 +654,36 @@ describe('ditado num bloco sem seções', () => {
     expect(r3.text).toContain('#Receitas\nSalário: R$ 3.000\nTotal #Receitas');
   });
 });
+
+describe('ditado: seções ditadas e previsto × realizado', () => {
+  const opts = { decimal: 'comma' as const, symbol: 'R$' };
+  it('"hashtag / categoria / variável" cria seção nova com os itens dentro', async () => {
+    const { dictationItems } = await import('../src/lib/dictation');
+    const { insertIntoSections } = await import('../src/lib/smartInsert');
+    const ctx = defaultContext({ rates, now: 0 });
+    const items = dictationItems('hashtag transporte, uber 30 reais e ônibus 10 reais. Categoria material de escritório, canetas 15 reais', 'pt', opts);
+    expect(items.filter((x) => x.header).map((x) => x.line)).toEqual(['#Transporte', '#MaterialDeEscritório']);
+    const base = '#Despesas\nAluguel: R$ 1.000\nTotal #Despesas';
+    const r = insertIntoSections(base, evaluateDocument(base, ctx).lines, items);
+    expect(r.text).toContain('#Transporte\nUber: R$ 30\nÔnibus: R$ 10\nTotal #Transporte');
+    expect(r.text).toContain('#MaterialDeEscritório\nCanetas: R$ 15\nTotal #MaterialDeEscritório');
+    // os itens não foram parar em #Despesas
+    expect(r.text.startsWith('#Despesas\nAluguel: R$ 1.000\nTotal #Despesas')).toBe(true);
+    // seção que já existe com o mesmo nome recebe
+    const b2 = '#Transporte\nTáxi: R$ 40\nTotal #Transporte';
+    const r2 = insertIntoSections(b2, evaluateDocument(b2, ctx).lines, dictationItems('hashtag transporte uber 30 reais', 'pt', opts));
+    expect(r2.text).toBe('#Transporte\nTáxi: R$ 40\nUber: R$ 30\nTotal #Transporte');
+    // variável com valor
+    expect(dictationItems('variável taxa igual a 10', 'pt', opts)[0].line).toBe('taxa = 10');
+  });
+  it('previsto × realizado ditado', async () => {
+    const { dictationItems } = await import('../src/lib/dictation');
+    const lines = (t: string) => dictationItems(t, 'pt', opts).map((x) => x.line);
+    expect(lines('100,00 previsto de Coordenação e Realizado 50 reais')).toEqual(['Coordenação: R$ 100,00 | R$ 50']);
+    expect(lines('coordenação previsto 4000 realizado 3500')).toEqual(['Coordenação: R$ 4.000 | R$ 3.500']);
+    expect(lines('previsto de cachê 2 mil reais e gasto 2500')).toEqual(['Cachê: R$ 2.000 | R$ 2.500']);
+    expect(lines('meta de bilheteria 15 mil, realizado 18600')).toEqual(['Bilheteria: R$ 15.000 | R$ 18.600']);
+    const r = run('# Despesas\n' + lines('100,00 previsto de Coordenação e Realizado 50 reais')[0]);
+    expect(r[1]).toBe('R$ 50,00');
+  });
+});

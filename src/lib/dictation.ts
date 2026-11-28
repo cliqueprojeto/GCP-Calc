@@ -111,7 +111,17 @@ export function dictationToLines(text: string, lang: Lang, opts: { decimal: 'com
 }
 
 /** Itens do ditado com a classificação (receita/despesa) vinda do que foi dito ("comprei", "recebi"…). */
-export function dictationItems(text: string, lang: Lang, opts: { decimal: 'comma' | 'dot'; symbol: string; known?: KnownNames }): { line: string; tone?: Kind; formula?: boolean }[] {
+export interface DictItem {
+  line: string;
+  tone?: Kind;
+  formula?: boolean;
+  /** título ditado ("hashtag transporte", "categoria material"): seção nova */
+  header?: boolean;
+  /** item ditado logo depois de um título: fica dentro dele */
+  under?: string;
+}
+
+export function dictationItems(text: string, lang: Lang, opts: { decimal: 'comma' | 'dot'; symbol: string; known?: KnownNames }): DictItem[] {
   // frases que pedem cálculo viram fórmulas (com as seções e variáveis da nota); o resto, lançamentos
   const formulas: { line: string; formula: true }[] = [];
   const entries: string[] = [];
@@ -123,7 +133,51 @@ export function dictationItems(text: string, lang: Lang, opts: { decimal: 'comma
   return [...entryItems(entries.join('. '), lang, opts), ...formulas];
 }
 
-function entryItems(text: string, lang: Lang, opts: { decimal: 'comma' | 'dot'; symbol: string }): { line: string; tone?: Kind }[] {
+/** "hashtag transporte", "# viagem", "categoria material", "nova seção equipe", "variável taxa igual a 10" */
+const SECTION_CMD: Record<Lang, RegExp> = {
+  pt: /^(?:(?:criar?|crie|nova|novo|abrir?|abra)\s+)?(?:a\s+|uma\s+)?(?:hashtag|hash tag|r[aá]shtag|#|vari[aá]vel|categoria|se[cç][aã]o|grupo|rubrica|t[oó]pico|t[ií]tulo)\s*[:\-]?\s*(.+)$/iu,
+  en: /^(?:(?:create|new|add|open)\s+)?(?:a\s+)?(?:hashtag|hash tag|#|variable|category|section|group|heading|topic)\s*[:\-]?\s*(.+)$/iu,
+  es: /^(?:(?:crear?|crea|nueva|nuevo|abrir?|abre)\s+)?(?:una?\s+)?(?:hashtag|#|variable|categor[ií]a|secci[oó]n|grupo|rubro|t[oó]pico|t[ií]tulo)\s*[:\-]?\s*(.+)$/iu,
+};
+/** previsto × realizado ditado: "100 previsto de coordenação e realizado 50 reais" */
+const PLANNED: Record<Lang, RegExp> = {
+  pt: /\b(previst[oa]s?|meta|or[cç]ad[oa]|planejad[oa]|estimad[oa]|or[cç]amento)\b/iu,
+  en: /\b(planned|budget(?:ed)?|estimated|target|forecast)\b/iu,
+  es: /\b(previst[oa]s?|presupuestad[oa]|presupuesto|planificad[oa]|estimad[oa]|meta)\b/iu,
+};
+const ACTUAL: Record<Lang, RegExp> = {
+  pt: /\b(realizad[oa]s?|gast[oa]|gastei|executad[oa]|pag[oa]|paguei|efetivad[oa]|real)\b/iu,
+  en: /\b(actual|spent|paid|executed|real)\b/iu,
+  es: /\b(realizad[oa]s?|gastad[oa]|gast[eé]|ejecutad[oa]|pagad[oa]|pagu[eé]|real)\b/iu,
+};
+
+function plannedItem(p: string, lang: Lang, opts: { decimal: 'comma' | 'dot'; symbol: string }): { line: string; tone?: Kind } | null {
+  const pk = PLANNED[lang].exec(p);
+  const ak = ACTUAL[lang].exec(p);
+  if (!pk || !ak) return null;
+  const nums = [...p.matchAll(/\d[\d.,]*/g)].map((m) => ({ v: m[0].replace(/[.,]$/, ''), at: m.index! + m[0].length / 2 }));
+  if (nums.length < 2) return null;
+  const near = (pos: number, skip?: (typeof nums)[number]) => nums.filter((n) => n !== skip).sort((a, b) => Math.abs(a.at - pos) - Math.abs(b.at - pos))[0];
+  // cada valor fica com a palavra mais perto dele
+  const plan = near(pk.index + pk[0].length / 2);
+  const act = near(ak.index + ak[0].length / 2, plan);
+  if (!plan || !act) return null;
+  const label = cap(
+    p
+      .replace(PLANNED[lang], ' ')
+      .replace(ACTUAL[lang], ' ')
+      .replace(/\d[\d.,]*/g, ' ')
+      .replace(FILLERS[lang], ' ')
+      .replace(/(?<![\p{L}])(?:de|do|da|dos|das|e|o|a|os|as|foi|era|ficou|com|valor|reais|real|r\$|of|the|and|was|for|dollars|euros|del|la|el|y|fue|pesos)(?![\p{L}])/giu, ' ')
+      .replace(/\s+/g, ' ')
+      .trim(),
+  );
+  if (!label) return null;
+  const fmt = (v: string) => `${opts.symbol} ${/^\d{4,}$/.test(v) ? v.replace(/\B(?=(\d{3})+(?!\d))/g, opts.decimal === 'comma' ? '.' : ',') : v}`;
+  return { line: `${label}: ${fmt(plan.v)} | ${fmt(act.v)}`, tone: classifyTerm(label) ?? 'expense' };
+}
+
+function entryItems(text: string, lang: Lang, opts: { decimal: 'comma' | 'dot'; symbol: string }): DictItem[] {
   const dec = opts.decimal === 'comma' ? ',' : '.';
   const src = normalizeMoney(wordsToNumbers(text.replace(/\s+/g, ' ').trim(), lang), lang, dec);
   // separa itens: pontuação, quebras e " e " / " and " / " y " antes de uma palavra
@@ -131,9 +185,56 @@ function entryItems(text: string, lang: Lang, opts: { decimal: 'comma' | 'dot'; 
     .split(/[;\n]|[.!?](?=\s|$)|,(?=\s*\D)|\s+(?:e|and|y|mais|plus)\s+(?=[\p{L}])/u)
     .map((x) => x.trim())
     .filter(Boolean);
-  const out: { line: string; tone?: Kind }[] = [];
+  const out: DictItem[] = [];
   const overall = classifyTerm(text);
-  for (let p of parts) {
+  let under: string | undefined;
+  let underTone: Kind | undefined;
+  // previsto × realizado pode vir quebrado em " e " ("previsto de X e realizado 50"): junta os pedaços
+  const merged: string[] = [];
+  for (let i = 0; i < parts.length; i++) {
+    let p = parts[i];
+    if ((PLANNED[lang].test(p) || ACTUAL[lang].test(p)) && !(PLANNED[lang].test(p) && ACTUAL[lang].test(p)) && i + 1 < parts.length) {
+      const both = p + ' e ' + parts[i + 1];
+      if (PLANNED[lang].test(both) && ACTUAL[lang].test(both)) {
+        p = both;
+        i++;
+      }
+    }
+    merged.push(p);
+  }
+  for (let p of merged) {
+    // título ditado: vira seção nova; o que vier depois fica dentro dela
+    const sc = SECTION_CMD[lang].exec(p);
+    if (sc) {
+      let name = sc[1].trim();
+      // "variável taxa igual a 10" → taxa = 10
+      const asg = name.match(/^([\p{L}][\p{L}\s]*?)\s+(?:igual a|igual|é|vale|=|equals?|is|es|vale)\s+(.+)$/iu);
+      if (asg && /\d/.test(asg[2])) {
+        out.push({ line: `${asg[1].trim().toLowerCase()} = ${asg[2].replace(/\s*reais\b/i, '').trim()}` });
+        continue;
+      }
+      // "hashtag transporte uber 30 reais": o nome é a primeira palavra e o resto é um item
+      let restItem = '';
+      const m2 = name.match(/^([\p{L}][\p{L}_-]*)\s+(.*\d.*)$/u);
+      if (m2) {
+        name = m2[1];
+        restItem = m2[2];
+      }
+      name = name.replace(/\d[\d.,]*/g, '').replace(/[^\p{L}\p{N}\s_-]/gu, ' ').trim();
+      if (name) {
+        const title = name.split(/\s+/).map((w) => cap(w)).join('');
+        under = title;
+        underTone = classifyTerm(name);
+        out.push({ line: `#${title}`, header: true, tone: underTone });
+      }
+      if (!restItem) continue;
+      p = restItem;
+    }
+    const pv = plannedItem(p, lang, opts);
+    if (pv) {
+      out.push({ ...pv, ...(under ? { under, tone: underTone ?? pv.tone } : {}) });
+      continue;
+    }
     const income = INCOME[lang].test(p);
     const said = classifyTerm(p);
     for (let i = 0; i < 3; i++) p = p.replace(VERBS[lang], '');
@@ -169,7 +270,7 @@ function entryItems(text: string, lang: Lang, opts: { decimal: 'comma' | 'dot'; 
     value = `${opts.symbol} ${value}${mult}`;
     const sign = income ? '' : '';
     const tone = income ? 'income' : said ?? classifyTerm(label) ?? overall;
-    out.push({ line: `${cap(label)}: ${sign}${qty && qty !== '1' ? `${qty} * ` : ''}${value}`, tone });
+    out.push({ line: `${cap(label)}: ${sign}${qty && qty !== '1' ? `${qty} * ` : ''}${value}`, tone: under ? underTone ?? tone : tone, ...(under ? { under } : {}) });
   }
   return out;
 }
@@ -177,7 +278,7 @@ function entryItems(text: string, lang: Lang, opts: { decimal: 'comma' | 'dot'; 
 /** Instrução para a IA converter o ditado (usada com o comando inline). */
 export const dictationGoal = (transcript: string, lang: Lang) =>
   ({
-    pt: `Transforme este ditado em linhas de cálculo para a nota, uma por item, no formato "Item: valor" (com moeda; quantidade × preço quando houver). Se a nota já tiver seções (#Despesas, #Gastos, #Receitas…), use os nomes que já existem; senão, separe em #Receitas e #Despesas só se houver os dois tipos. Responda SOMENTE com os itens novos deste ditado: NÃO repita linhas, itens, títulos ou totais que já estão na nota. Não invente valores; o que não tiver número vira comentário "//". Ditado: "${transcript}"`,
-    en: `Turn this dictation into calculator lines for the note, one per item, as "Item: value" (with currency; quantity × price when given). If the note already has sections, reuse their names; otherwise split into #Income and #Expenses only if both kinds appear. Reply ONLY with the new items from this dictation: do NOT repeat lines, items, headings or totals already in the note. Don't invent values; anything without a number becomes a "//" comment. Dictation: "${transcript}"`,
-    es: `Convierte este dictado en líneas de cálculo para la nota, una por ítem, como "Ítem: valor" (con moneda; cantidad × precio cuando haya). Si la nota ya tiene secciones, usa sus nombres; si no, separa en #Ingresos y #Gastos solo si aparecen ambos. Responde SOLO con los ítems nuevos de este dictado: NO repitas líneas, ítems, títulos ni totales que ya están en la nota. No inventes valores; lo que no tenga número va como comentario "//". Dictado: "${transcript}"`,
+    pt: `Transforme este ditado em linhas de cálculo para a nota, uma por item, no formato "Item: valor" (com moeda; quantidade × preço quando houver). Se a nota já tiver seções (#Despesas, #Gastos, #Receitas…), use os nomes que já existem; senão, separe em #Receitas e #Despesas só se houver os dois tipos. Quando a pessoa disser "hashtag", "#", "categoria", "seção", "grupo", "rubrica" ou "variável" seguido de um nome, crie a seção #Nome (sem espaços) e coloque os itens ditados em seguida dentro dela. Valores previsto e realizado do mesmo item ("100 previsto de Coordenação e realizado 50") viram uma linha "Coordenação: R$ 100 | R$ 50" (previsto | realizado). Responda SOMENTE com os itens novos deste ditado: NÃO repita linhas, itens, títulos ou totais que já estão na nota. Não invente valores; o que não tiver número vira comentário "//". Ditado: "${transcript}"`,
+    en: `Turn this dictation into calculator lines for the note, one per item, as "Item: value" (with currency; quantity × price when given). If the note already has sections, reuse their names; otherwise split into #Income and #Expenses only if both kinds appear. When the person says "hashtag", "#", "category", "section", "group" or "variable" followed by a name, create the section #Name (no spaces) and put the items dictated next inside it. Planned and actual amounts of the same item ("planned 100 for Coordination and actual 50") become one line "Coordination: $100 | $50" (planned | actual). Reply ONLY with the new items from this dictation: do NOT repeat lines, items, headings or totals already in the note. Don't invent values; anything without a number becomes a "//" comment. Dictation: "${transcript}"`,
+    es: `Convierte este dictado en líneas de cálculo para la nota, una por ítem, como "Ítem: valor" (con moneda; cantidad × precio cuando haya). Si la nota ya tiene secciones, usa sus nombres; si no, separa en #Ingresos y #Gastos solo si aparecen ambos. Cuando la persona diga "hashtag", "#", "categoría", "sección", "grupo" o "variable" seguido de un nombre, crea la sección #Nombre (sin espacios) y pon dentro los ítems dictados a continuación. Valores previsto y realizado del mismo ítem ("100 previsto de Coordinación y realizado 50") se vuelven una línea "Coordinación: $ 100 | $ 50" (previsto | realizado). Responde SOLO con los ítems nuevos de este dictado: NO repitas líneas, ítems, títulos ni totales que ya están en la nota. No inventes valores; lo que no tenga número va como comentario "//". Dictado: "${transcript}"`,
   })[lang];

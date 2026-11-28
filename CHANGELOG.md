@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.12.2 — ditado de seções e de previsto × realizado
+
+- **Diga o nome de uma seção e ela é criada:** “hashtag transporte”, “#viagem”, “categoria material de escritório”, “nova seção equipe”, “grupo”, “rubrica”… viram **#Transporte**, **#MaterialDeEscritório** etc., e os itens ditados em seguida entram dentro dela, com o total. Se a seção já existe no bloco, os itens vão para ela.
+  - Ex.: “hashtag transporte, uber 30 reais e ônibus 10 reais” → `#Transporte` · `Uber: R$ 30` · `Ônibus: R$ 10` · `Total #Transporte`.
+- **Variável ditada:** “variável taxa igual a 10” → `taxa = 10`.
+- **Previsto × realizado por voz:** “100,00 previsto de Coordenação e realizado 50 reais” → `Coordenação: R$ 100,00 | R$ 50`; também “coordenação previsto 4000 realizado 3500”, “previsto de cachê 2 mil e gasto 2500”, “meta de bilheteria 15 mil, realizado 18600”. A linha já mostra o % executado e entra nos relatórios de previsto × realizado.
+- Com uma IA configurada, o ditado segue as mesmas regras.
+
 ## 1.12.1 — transcrição offline mais precisa e ditado que cria as seções
 
 ### Transcrição offline

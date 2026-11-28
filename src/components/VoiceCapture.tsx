@@ -210,7 +210,8 @@ export function VoiceCapture({ ctx, fmt, noteContext, existing, known, blockText
     if (keep && rec && !existing) audio = { src: await blobToDataUrl(rec.blob), mime: rec.mime, ms: rec.ms, transcript };
     const overall = classifyTerm(transcript);
     // fórmulas (pelo dicionário ou escritas à mão com # / total) vão para o fim; lançamentos para a seção
-    const isFormula = (l: string) => formulaSet.current.has(l) || /#[\p{L}]|^\s*(total|saldo|média|media|maior|menor|resultado|soma|diferença)\b/iu.test(l);
+    // título (#Transporte) não é fórmula: é seção nova, com os itens logo abaixo
+    const isFormula = (l: string) => !/^\s*#/.test(l) && (formulaSet.current.has(l) || /#[\p{L}]|^\s*(total|saldo|média|media|maior|menor|resultado|soma|diferença)\b/iu.test(l));
     const items = out.map((line) => (isFormula(line) ? { line, formula: true } : { line, tone: toneMap.current.get(line) ?? classifyTerm(line) ?? overall }));
     onDone({ lines: out, items, organize, audio, transcript });
     onClose();
