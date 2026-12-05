@@ -936,7 +936,9 @@ function UpdateSettings() {
     if (!upd.release) return;
     setProgress(0);
     try {
-      await downloadAndInstall(upd.release, (r, total) => setProgress(total ? r / total : 0));
+      const r = await downloadAndInstall(upd.release, (r, total) => setProgress(total ? r / total : 0));
+      if (r === 'permission') toast(t('upd.allowInstall'));
+      else if (r === 'installing') toast(t('upd.installing'), 'ok');
     } catch (e) {
       toast(String((e as Error)?.message || e), 'error');
     } finally {

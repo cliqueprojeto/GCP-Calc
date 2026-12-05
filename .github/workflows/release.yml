@@ -196,9 +196,10 @@ jobs:
           cp "$MAIN" /tmp/MainActivity.original.kt
           cp packaging/android/MainActivity.kt "$MAIN"
           echo "MAIN=$MAIN" >> "$GITHUB_ENV"
-          # Permissões: microfone (anotações por voz) e notificações (lembretes de contas)
+          # Permissões: microfone (anotações por voz), notificações (lembretes de contas), câmera e
+          # instalar as próprias atualizações (o app baixa o APK novo e instala por cima, sem desinstalar)
           MANIFEST=src-tauri/gen/android/app/src/main/AndroidManifest.xml
-          for perm in RECORD_AUDIO MODIFY_AUDIO_SETTINGS POST_NOTIFICATIONS CAMERA; do
+          for perm in RECORD_AUDIO MODIFY_AUDIO_SETTINGS POST_NOTIFICATIONS CAMERA REQUEST_INSTALL_PACKAGES; do
             grep -q "android.permission.$perm" "$MANIFEST" || sed -i "s#<application#<uses-permission android:name=\"android.permission.$perm\" />\n    <application#" "$MANIFEST"
           done
           # Android 11+: sem declarar, o app não "enxerga" o app de câmera e a foto cai na galeria

@@ -4,7 +4,7 @@
  * Funciona offline com assistentes prontos e, com IA configurada, para qualquer pedido.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Check, ChartPie, CornerDownLeft, Loader2, RotateCcw, Sigma, ListOrdered, MessageCircleQuestion, Calculator, X, Coins, MessageSquareText, ListChecks } from 'lucide-react';
+import { ArrowLeft, Check, ChartPie, CornerDownLeft, Loader2, RotateCcw, Sigma, ListOrdered, MessageCircleQuestion, Calculator, X, Coins, MessageSquareText, ListChecks, Paperclip, FilePlus2, FileText as FileIcon } from 'lucide-react';
 import { WIZARDS, type Wizard } from '../ai/wizards';
 import { isTransient, nextStep, orderedProviders, type AssistStep, type Turn } from '../ai/assist';
 import { evaluateLine, type DocState } from '../engine/evaluate';
@@ -16,6 +16,9 @@ import { useData } from '../store/data';
 import { useUi } from '../store/ui';
 import { useLang, useT } from '../i18n';
 import type { EvalContext } from '../engine/value';
+import { pickAiFiles, readForAi, type AiFile } from '../ai/files';
+import { toast } from '../store/ui';
+import { uid } from '../lib/platform';
 
 interface Props {
   ctx: EvalContext;
@@ -25,12 +28,12 @@ interface Props {
   initialGoal?: string;
   /** passos já obtidos (ex.: pelo comando /ia, quando a IA precisou perguntar algo) */
   initialTurns?: Turn[];
-  onInsert(lines: string[]): void;
+  onInsert(lines: string[], images?: { src: string; caption: string }[]): void;
   onAddChart(): void;
   onClose(): void;
 }
 
-type Mode = { kind: 'start' } | { kind: 'wizard'; w: Wizard; i: number; answers: Record<string, string> } | { kind: 'ai'; goal: string; turns: Turn[]; loading: boolean; error?: string };
+type Mode = { kind: 'start' } | { kind: 'wizard'; w: Wizard; i: number; answers: Record<string, string> } | { kind: 'ai'; goal: string; turns: Turn[]; loading: boolean; error?: string; files?: AiFile[] };
 
 function cloneState(st: DocState): DocState {
   return { vars: new Map(st.vars), funcs: new Map(st.funcs), lines: [...st.lines], group: [], prev: st.prev, sections: new Map([...st.sections].map(([k, s]) => [k, { ...s, values: [...s.values] }])), section: st.section };
@@ -50,21 +53,74 @@ export function Assistant({ ctx, noteState, noteContext, hasValues, initialGoal,
   const cur = currencySymbol(settings.baseCurrency, { lang, tags: ctx.tags });
   const dec = ctx.decimal === 'comma' ? ',' : '.';
 
-  const askAi = async (goal: string, turns: Turn[]) => {
+  const [files, setFiles] = useState<AiFile[]>([]);
+  const [reading, setReading] = useState(false);
+  const addFiles = async () => {
+    const picked = await pickAiFiles({ multiple: true });
+    if (!picked.length) return;
+    setReading(true);
+    const out: AiFile[] = [];
+    for (const f of picked) {
+      try {
+        out.push(await readForAi(f));
+      } catch {
+        toast(t('assist.fileFail', { name: f.name }), 'error');
+      }
+    }
+    setReading(false);
+    setFiles((cur) => [...cur, ...out]);
+  };
+  const FileChips = ({ list, onRemove }: { list: AiFile[]; onRemove?: (i: number) => void }) =>
+    list.length ? (
+      <div className="as-files">
+        {list.map((f, i) => (
+          <span key={i} className="as-file">
+            {f.preview ? <img src={f.preview} alt="" /> : <FileIcon size={14} />}
+            <span className="as-file-name">{f.name}</span>
+            {onRemove && (
+              <button className="icon-btn xs" title={t('common.remove')} onClick={() => onRemove(i)}>
+                <X size={12} />
+              </button>
+            )}
+          </span>
+        ))}
+      </div>
+    ) : null;
+
+  const askAi = async (goal: string, turns: Turn[], withFiles?: AiFile[]) => {
     if (!provider) return;
     abort.current?.abort();
     const ac = new AbortController();
     abort.current = ac;
-    setMode({ kind: 'ai', goal, turns, loading: true });
+    const fl = withFiles ?? (mode.kind === 'ai' ? mode.files : undefined) ?? [];
+    setMode({ kind: 'ai', goal, turns, loading: true, files: fl });
     setFallback('');
     try {
-      const step = await nextStep(providers, { lang, decimal: ctx.decimal, baseCurrency: settings.baseCurrency, goal, noteContext, turns }, ac.signal, setFallback);
+      const step = await nextStep(providers, { lang, decimal: ctx.decimal, baseCurrency: settings.baseCurrency, goal, noteContext, turns, files: fl }, ac.signal, setFallback);
       if (ac.signal.aborted) return;
-      setMode({ kind: 'ai', goal, turns: [...turns, { step }], loading: false });
+      setMode({ kind: 'ai', goal, turns: [...turns, { step }], loading: false, files: fl });
     } catch (e) {
       if (ac.signal.aborted) return;
-      setMode({ kind: 'ai', goal, turns, loading: false, error: isTransient(e) ? t('assist.busy') : String((e as Error)?.message || e) });
+      setMode({ kind: 'ai', goal, turns, loading: false, files: fl, error: isTransient(e) ? t('assist.busy') : String((e as Error)?.message || e) });
     }
+  };
+
+  /** resultado vira uma nota nova (com as imagens enviadas no topo) */
+  const toNewNote = (title: string | undefined, lines: string[], fl: AiFile[]) => {
+    const st = useData.getState();
+    const cur = useUi.getState();
+    const folderId = cur.view.kind === 'note' ? st.notes.find((n) => n.id === (cur.view as { id: string }).id)?.folderId : undefined;
+    const id = st.createNote({
+      title: title || fl[0]?.name.replace(/\.\w+$/, '') || t('note.untitled'),
+      folderId,
+      blocks: [
+        ...fl.filter((f) => f.preview).map((f) => ({ id: uid(), type: 'image' as const, src: f.preview!, caption: f.name })),
+        { id: uid(), type: 'calc' as const, text: lines.join('\n') },
+      ],
+    });
+    useUi.getState().go({ kind: 'note', id });
+    toast(t('assist.newNoteDone'), 'ok');
+    onClose();
   };
 
   useEffect(() => {
@@ -147,16 +203,23 @@ export function Assistant({ ctx, noteState, noteContext, hasValues, initialGoal,
                 className="as-ask"
                 onSubmit={(e) => {
                   e.preventDefault();
-                  if (input.trim()) askAi(input.trim(), []);
+                  const goal = input.trim() || (files.length ? t('assist.filesGoal') : '');
+                  if (goal) askAi(goal, [], files);
                   setInput('');
+                  setFiles([]);
                 }}
               >
                 <MessageCircleQuestion size={16} />
-                <input autoFocus value={input} onChange={(e) => setInput(e.target.value)} placeholder={t('assist.askPlaceholder')} />
-                <button className="btn primary sm" type="submit" disabled={!input.trim()}>
+                <input autoFocus value={input} onChange={(e) => setInput(e.target.value)} placeholder={files.length ? t('assist.filesPlaceholder') : t('assist.askPlaceholder')} />
+                <button type="button" className="icon-btn" title={t('assist.attach')} onClick={addFiles} disabled={reading}>
+                  {reading ? <Loader2 size={15} className="spin" /> : <Paperclip size={15} />}
+                </button>
+                <button className="btn primary sm" type="submit" disabled={!input.trim() && !files.length}>
                   <CornerDownLeft size={14} />
                 </button>
               </form>
+              <FileChips list={files} onRemove={(i) => setFiles((cur) => cur.filter((_, k) => k !== i))} />
+              <div className="as-hint">{t('assist.attachHint')}</div>
               <div className="as-examples">
                 <span>{t('assist.examples')}</span>
                 {examples.map((ex) => (
@@ -306,6 +369,7 @@ export function Assistant({ ctx, noteState, noteContext, hasValues, initialGoal,
       <div className="as-goal">
         <MessageCircleQuestion size={14} /> {mode.goal}
       </div>
+      <FileChips list={mode.files ?? []} />
       <div className="as-trail">
         {mode.turns
           .filter((x) => x.answer !== undefined && x.step.type === 'ask')
@@ -362,8 +426,13 @@ export function Assistant({ ctx, noteState, noteContext, hasValues, initialGoal,
           {step.lines.length > 0 && <Preview lines={step.lines} />}
           <div className="as-actions">
             {step.lines.length > 0 && (
-              <button className="btn primary" onClick={() => onInsert(step.lines)}>
+              <button className="btn primary" onClick={() => onInsert(step.lines, (mode.files ?? []).filter((f) => f.preview).map((f) => ({ src: f.preview!, caption: f.name })))}>
                 <Check size={15} /> {t('assist.insert')}
+              </button>
+            )}
+            {step.lines.length > 0 && (
+              <button className="btn" onClick={() => toNewNote(step.title, step.lines, mode.files ?? [])}>
+                <FilePlus2 size={15} /> {t('assist.newNote')}
               </button>
             )}
           </div>

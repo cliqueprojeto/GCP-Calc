@@ -161,6 +161,7 @@ export const useData = create<DataState>((set, get) => ({
     set((s) => ({
       notes: s.notes.map((n) => {
         if (n.id !== id) return n;
+        recordUndo(n);
         const copy = structuredClone(n);
         const r = fn(copy) ?? copy;
         r.updated = now();
@@ -330,3 +331,51 @@ useData.subscribe((s, prev) => {
 /** Tags ativas (sem as excluídas). */
 export const activeTags = (tags: Tag[]) => tags.filter((t) => !t.deleted);
 export const visibleNotes = (notes: Note[]) => notes.filter((n) => !n.deleted);
+
+/* ------------------------------------------------------------ desfazer / refazer
+ * Histórico por nota, só das edições feitas neste aparelho (as que chegam da colaboração
+ * ao vivo e da nuvem não entram). Edições seguidas em menos de 1 s viram um único passo:
+ * uma palavra digitada se desfaz de uma vez, não letra por letra. */
+type Snap = Pick<Note, 'title' | 'icon' | 'color' | 'blocks' | 'deleted'>;
+const UNDO_MAX = 100;
+const GAP = 1000;
+const past = new Map<string, Snap[]>();
+const future = new Map<string, Snap[]>();
+const lastAt = new Map<string, number>();
+const snap = (n: Note): Snap => ({ title: n.title, icon: n.icon, color: n.color, blocks: n.blocks, deleted: n.deleted });
+
+export const useHistory = create<{ v: number }>(() => ({ v: 0 }));
+const bump = () => useHistory.setState((s) => ({ v: s.v + 1 }));
+
+function recordUndo(n: Note) {
+  const t = now();
+  const p = past.get(n.id) ?? [];
+  if (!p.length || t - (lastAt.get(n.id) ?? 0) > GAP) {
+    p.push(snap(n));
+    if (p.length > UNDO_MAX) p.shift();
+    past.set(n.id, p);
+  }
+  lastAt.set(n.id, t);
+  if (future.get(n.id)?.length) future.set(n.id, []);
+  bump();
+}
+
+function restore(id: string, from: Map<string, Snap[]>, to: Map<string, Snap[]>) {
+  const stack = from.get(id);
+  const cur = useData.getState().notes.find((n) => n.id === id);
+  if (!stack?.length || !cur) return false;
+  const s = stack.pop()!;
+  to.set(id, [...(to.get(id) ?? []), snap(cur)]);
+  lastAt.set(id, 0);
+  useData.setState((st) => ({
+    notes: st.notes.map((n) => (n.id === id ? { ...n, ...s, deleted: s.deleted, updated: now() } : n)),
+    rev: st.rev + 1,
+  }));
+  bump();
+  return true;
+}
+
+export const undoNote = (id: string) => restore(id, past, future);
+export const redoNote = (id: string) => restore(id, future, past);
+export const canUndo = (id: string) => !!past.get(id)?.length;
+export const canRedo = (id: string) => !!future.get(id)?.length;

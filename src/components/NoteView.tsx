@@ -36,6 +36,10 @@ import {
   FileSpreadsheet,
   Radio,
   LogIn,
+  Undo2,
+  Redo2,
+  ScanText,
+  Camera,
 } from 'lucide-react';
 import { SaveTemplateModal } from './TemplateDialogs';
 import { OrganizeModal } from './OrganizeModal';
@@ -58,7 +62,7 @@ import { formatOptions, useEvalContext } from '../lib/calcContext';
 import { NoteIcon } from '../lib/icons';
 import { copyText, isMobile, saveBinaryFile, saveTextFile, uid } from '../lib/platform';
 import type { Attachment, Block, BlockType, Note } from '../lib/types';
-import { useData } from '../store/data';
+import { canRedo, canUndo, redoNote, undoNote, useData, useHistory } from '../store/data';
 import { toast, useUi } from '../store/ui';
 import { useT } from '../i18n';
 import { CalcEditor } from './CalcEditor';
@@ -68,6 +72,7 @@ import { evaluateNote, chartDataFor, type Evaluated } from '../lib/noteEval';
 import { CalloutBlock, ChartBlock, DividerBlock, HeadingBlock, ImageBlock, ProgressBlock, StickerBlock, TickerBlock } from './Blocks';
 import { IconPicker } from './IconPicker';
 import { Assistant } from './Assistant';
+import { pickAiFiles, readForAi, type AiFile } from '../ai/files';
 import { Menu, MenuItem } from './ui';
 
 /** chave estável de uma linha (para ligar comprovantes): o nome do lançamento ou o texto */
@@ -282,8 +287,18 @@ export function NoteView({ note }: { note: Note }) {
       if (!n.blocks.some((b) => b.type === 'calc')) n.blocks.push(newBlock('calc'));
     });
 
-  const insertLines = (lines: string[]) => {
+  const insertLines = (lines: string[], images: { src: string; caption: string }[] = []) => {
     const target = note.blocks.find((b) => b.id === (ui.assistant?.afterBlock ?? ui.focusBlock) && b.type === 'calc') ?? [...note.blocks].reverse().find((b) => b.type === 'calc');
+    if (images.length) {
+      // com imagens (ex.: foto de uma expressão): a imagem entra na nota e a resolução logo abaixo
+      const blocks: Block[] = [...images.map((im) => ({ id: uid(), type: 'image' as const, src: im.src, caption: im.caption })), { id: uid(), type: 'calc', text: lines.join('\n') }];
+      updateNote(note.id, (n) => {
+        const i = target ? n.blocks.findIndex((x) => x.id === target.id) : n.blocks.length - 1;
+        n.blocks.splice(i + 1, 0, ...blocks);
+      });
+      toast(t('assist.inserted'), 'ok');
+      return;
+    }
     if (!target || target.type !== 'calc') return;
     const text = target.text.replace(/\s+$/, '');
     updateBlock(note.id, target.id, { text: (text ? text + '\n\n' : '') + lines.join('\n') });
@@ -349,6 +364,26 @@ export function NoteView({ note }: { note: Note }) {
               {it.label}
             </MenuItem>
           ))}
+          <MenuItem
+            icon={<ScanText size={15} />}
+            onClick={() => {
+              close();
+              solveImage(after, false);
+            }}
+          >
+            {t('math.menu')}
+          </MenuItem>
+          {isMobile && (
+            <MenuItem
+              icon={<Camera size={15} />}
+              onClick={() => {
+                close();
+                solveImage(after, true);
+              }}
+            >
+              {t('math.menuCamera')}
+            </MenuItem>
+          )}
           <MenuItem
             icon={<FileSpreadsheet size={15} />}
             onClick={() => {
@@ -449,6 +484,78 @@ export function NoteView({ note }: { note: Note }) {
     }
   };
 
+  // desfazer/refazer: botões no topo da nota e atalhos Ctrl/Cmd+Z, Ctrl+Y, Ctrl/Cmd+Shift+Z
+  useHistory((h) => h.v);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      const k = e.key.toLowerCase();
+      const redo = k === 'y' || (k === 'z' && e.shiftKey);
+      if (k !== 'z' && k !== 'y') return;
+      // campos fora da nota (busca, configurações, diálogos) mantêm o desfazer do próprio campo
+      const el = e.target as HTMLElement | null;
+      if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') && !noteRef.current?.contains(el)) return;
+      e.preventDefault();
+      if (redo) redoNote(note.id);
+      else undoNote(note.id);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [note.id]);
+
+  /** Foto ou imagem de uma expressão, equação ou função: a imagem entra na nota e a IA resolve logo abaixo. */
+  const solveImage = async (after: string | undefined, camera: boolean) => {
+    const files = await pickAiFiles({ camera, imagesOnly: true });
+    if (!files.length) return;
+    let f: AiFile;
+    try {
+      f = await readForAi(files[0]);
+    } catch {
+      toast(t('math.readFail'), 'error');
+      return;
+    }
+    const calcId = uid();
+    updateNote(note.id, (n) => {
+      const i = after ? n.blocks.findIndex((x) => x.id === after) : n.blocks.length - 1;
+      n.blocks.splice(i + 1, 0, { id: uid(), type: 'image', src: f.preview!, caption: t('math.caption') }, { id: calcId, type: 'calc', text: `// ${t('math.reading')}…` });
+    });
+    setLastAdded(calcId);
+    const st = useData.getState();
+    const providers = orderedProviders(st.settings.ai.providers, st.settings.ai.active);
+    if (!providers.length) {
+      updateBlock(note.id, calcId, { text: `// ${t('math.noAi')}\n` });
+      toast(t('math.noAi'), 'error');
+      return;
+    }
+    try {
+      const step = await nextStep(
+        providers,
+        {
+          lang: ctx.lang,
+          decimal: ctx.decimal,
+          baseCurrency: st.settings.baseCurrency,
+          goal: 'Read the math in the attached image (expression, equation, function or exercise), transcribe it and solve it step by step as calculator lines.',
+          noteContext: ev.context,
+          turns: [],
+          inline: true,
+          files: [f],
+        },
+        undefined,
+        (m) => toast(t('assist.fallback', { model: m })),
+      );
+      if (step.type === 'result') {
+        updateBlock(note.id, calcId, { text: step.lines.join('\n') });
+        toast(t('math.done'), 'ok');
+      } else {
+        updateBlock(note.id, calcId, { text: `// ${step.question}\n` });
+        ui.set({ assistant: { noteId: note.id, afterBlock: calcId, goal: t('math.caption'), turns: [{ step }] } });
+      }
+    } catch (e) {
+      updateBlock(note.id, calcId, { text: `// ${t('math.fail')}\n` });
+      toast(isTransient(e) ? t('assist.busy') : `${t('assist.error')}: ${String((e as Error)?.message || e).slice(0, 160)}`, 'error');
+    }
+  };
+
   const assistantHere = ui.assistant?.noteId === note.id;
   const assistantAfter = assistantHere ? (ui.assistant?.afterBlock ?? note.blocks[note.blocks.length - 1]?.id) : undefined;
 
@@ -463,6 +570,12 @@ export function NoteView({ note }: { note: Note }) {
         <input className="note-title" value={note.title} placeholder={t('note.untitled')} onChange={(e) => updateNote(note.id, (n) => void (n.title = e.target.value))} />
         <div className="note-actions">
           <LiveBadge note={note} onOpen={() => setSharing(true)} />
+          <button className="icon-btn" title={t('note.undo')} disabled={!canUndo(note.id)} onClick={() => undoNote(note.id)}>
+            <Undo2 size={17} />
+          </button>
+          <button className="icon-btn" title={t('note.redo')} disabled={!canRedo(note.id)} onClick={() => redoNote(note.id)}>
+            <Redo2 size={17} />
+          </button>
           <button className="icon-btn" title={note.pinned ? t('note.unpin') : t('note.pin')} onClick={() => updateNote(note.id, (n) => void (n.pinned = !n.pinned))}>
             {note.pinned ? <PinOff size={17} /> : <Pin size={17} />}
           </button>
@@ -729,7 +842,7 @@ export function NoteView({ note }: { note: Note }) {
                   hasValues={ev.hasValues}
                   initialGoal={ui.assistant?.goal}
                   initialTurns={ui.assistant?.turns}
-                  onInsert={(lines) => insertLines(lines)}
+                  onInsert={(lines, imgs) => insertLines(lines, imgs)}
                   onAddChart={() => addBlock('chart', b.id)}
                   onClose={() => ui.set({ assistant: undefined })}
                 />

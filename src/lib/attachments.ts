@@ -35,7 +35,7 @@ const readAsDataUrl = (b: Blob) =>
   });
 
 /** Foto reduzida (até 1600 px, JPEG) para caber bem na nota e na sincronização. */
-async function compressImage(file: File): Promise<{ src: string; w: number; h: number }> {
+export async function compressImage(file: File): Promise<{ src: string; w: number; h: number }> {
   const bmp = await createImageBitmap(file);
   const k = Math.min(1, MAX_SIDE / Math.max(bmp.width, bmp.height));
   const w = Math.round(bmp.width * k);

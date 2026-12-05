@@ -6,16 +6,18 @@
 
 **Calculadora em notas: escreva cálculos como você pensa e veja os resultados na hora — com moedas ao vivo, unidades, porcentagens, variáveis, gráficos e um assistente passo a passo.**
 
-Livre · Gratuito · Sem anúncios · Linux, Windows, macOS e Android
+Livre · Gratuito · Sem anúncios · Linux, Windows, macOS, Android, iPhone/iPad e web
 
 [![Última versão](https://img.shields.io/github/v/release/cliqueprojeto/GCP-Calc?label=vers%C3%A3o&color=8b5cf6)](https://github.com/cliqueprojeto/GCP-Calc/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/cliqueprojeto/GCP-Calc/total?color=4cc3f5)](https://github.com/cliqueprojeto/GCP-Calc/releases)
 [![Licença](https://img.shields.io/badge/licen%C3%A7a-GPL--3.0-34d399)](LICENSE)
-![Plataformas](https://img.shields.io/badge/Linux%20%C2%B7%20Windows%20%C2%B7%20macOS%20%C2%B7%20Android-ec4899)
+![Plataformas](https://img.shields.io/badge/Linux%20%C2%B7%20Windows%20%C2%B7%20macOS%20%C2%B7%20Android%20%C2%B7%20iOS%20%C2%B7%20Web-ec4899)
 
 **[⬇️ Baixar](#️-download-e-instalação)** · **[✨ Recursos](#-recursos)** · **[🖼️ Telas](#️-telas)** · **[📜 Versões](CHANGELOG.md)** · **[❤️ Apoie](#️-apoie-o-projeto)**
 
 🇧🇷 Português · [🇺🇸 English](#-english) · [🇪🇸 Español](#-español)
+
+**Novo na 1.13:** ↩️ desfazer e refazer no editor · 📸 fotografe uma expressão ou função e ela é resolvida na nota · 📎 o Assistente lê PDFs, planilhas e fotos e manda o conteúdo organizado para as notas · 🔄 no Android, a atualização é baixada e instalada pelo próprio app, por cima, sem desinstalar
 
 <img src="docs/screenshots/01-inicio.png" width="900" alt="Tela inicial do GCP-Calc" />
 
@@ -33,6 +35,9 @@ As notas ficam no seu aparelho. Cotações, backup na nuvem, atualizações e IA
 
 | | Recurso | Destaques |
 |---|---|---|
+| ↩️ | **Desfazer e refazer** | Botões no topo de cada nota e atalhos `Ctrl+Z`, `Ctrl+Y` / `Ctrl+Shift+Z` (`⌘Z` no Mac) · vale para tudo que você muda na nota (texto, blocos, título, inserções da voz e da IA) · digitação seguida vira um passo só — em todos os apps (Windows, macOS, Linux, Android, iPhone/iPad e web) |
+| 📸 | **Resolver imagens de matemática** | Em **+ Inserir → Resolver imagem** (ou **Fotografar e resolver** no celular), envie a foto de uma expressão, equação, função ou exercício: a imagem aparece na nota e, logo abaixo, a resolução em linhas que o app calcula (ex.: `delta = b^2 - 4*a*c`, `x1 = …`, `f(x) = …`, `f(2)`) · usa a IA configurada (modelo com visão) |
+| 📎 | **Assistente que lê arquivos** | No Assistente, o clipe 📎 anexa **PDF, Excel, CSV, TXT, Markdown e fotos**: a IA lê o conteúdo e manda para a nota já organizado (seções, totais, previsto \| realizado) · **Inserir na nota** ou **Criar nota nova** · as fotos entram junto, como imagem |
 | 🧮 | **Cálculo em linguagem natural** | Português, inglês e espanhol · palavras soltas são ignoradas (`Aluguel 1.500 + condomínio 450`) · `+ − × ÷ ^ mod !` e também `mais`, `vezes`, `dividido por` · parênteses, multiplicação implícita (`2(3+4)`, `2 pi`) · `3k`, `2 mil`, `1,5 milhão` |
 | 🔢 | **Separadores do seu idioma** | Vírgula ou ponto decimal ao digitar e nos resultados (automático pelo idioma ou fixo) · agrupamento de milhares · casas decimais configuráveis |
 | 💱 | **Moedas ao vivo** | 160+ moedas (open.er-api.com / BCE), dólar comercial em reais (AwesomeAPI) e criptomoedas (BTC, ETH, SOL…) · símbolos (`R$`, `US$`, `€`, `£`, `¥`), códigos (`100 USD`) e nomes (`50 dólares`) · atualiza ao abrir o app e quando você pedir |
@@ -64,7 +69,7 @@ As notas ficam no seu aparelho. Cotações, backup na nuvem, atualizações e IA
 | 🎨 | **Temas e cores da sintaxe** | Premium escuros e claros · paletas de editores de código no estilo Omarchy · clássicos · seguir o sistema · tema personalizado · cores de números, unidades, moedas, operadores, variáveis, funções, comentários, títulos, rótulos, datas, tags e resultados **configuráveis por tema** |
 | 📤 | **Exportação premium** | **PNG** e **PDF iguais à tela** (foto exata da nota, sem barras e menus) · **PDF** com texto selecionável no visual do tema, fontes embutidas e sintaxe colorida · **Word (.docx)** e **PowerPoint (.pptx)** editáveis no mesmo estilo da tela, com tabelas e — no PowerPoint — gráficos nativos com as cores do tema · **Excel (.xlsx)** organizado: seções, descrições, valores com formato de moeda/%/data, totais como `SUM`/`AVERAGE`, variáveis como nomes definidos e expressões convertidas em fórmulas vivas · Excel com todas as notas e aba de resumo · todos os elementos gráficos (gráficos, metas, destaques, cotações, imagens e adesivos) |
 | ☁️ | **Backup e sincronização** | Configuração guiada dentro do app e **importação do JSON do Google** · Google Drive criptografado de ponta a ponta (AES-256-GCM) · sincronização automática entre aparelhos · backups datados com rotação · arquivo `.gcpcalc` com senha opcional |
-| 🔄 | **Atualizações automáticas** | Direto das Releases do GitHub, com conferência de SHA-256 |
+| 🔄 | **Atualizações automáticas** | Direto das Releases do GitHub, com conferência de SHA-256 · instala **por cima da versão atual, sem desinstalar e sem perder dados** (Windows, macOS, Linux e Android) · na web e no iPhone/iPad (app da web) a versão nova chega sozinha |
 
 ### Assistentes guiados (funcionam offline)
 
@@ -101,7 +106,10 @@ Novas versões chegam direto das [Releases do GitHub](https://github.com/cliquep
 
 > Sempre que abrir o programa · Todos os dias · A cada semana · A cada duas semanas · A cada mês · Nunca
 
-Também dá para **verificar agora** e abrir a **página de versões**. Quando há novidade, o aplicativo mostra as notas da versão, baixa o pacote certo para o seu sistema (`.exe`, `.dmg`, `.deb`, `.rpm`, `.pkg.tar.zst` ou `.apk`), confere o SHA-256 e instala.
+Também dá para **verificar agora** e abrir a **página de versões**. Quando há novidade, o aplicativo mostra as notas da versão, baixa o pacote certo para o seu sistema (`.exe`, `.dmg`, `.deb`, `.rpm`, `.pkg.tar.zst` ou `.apk`), confere o SHA-256 e instala **por cima da versão atual** — não é preciso desinstalar, e notas e configurações ficam.
+
+- **Android:** a partir da 1.13 o próprio app baixa o APK e abre o instalador do Android; na primeira vez, o sistema pede para permitir que o GCP-Calc instale as próprias atualizações. Todas as versões são assinadas com a mesma chave, por isso sempre instalam por cima (quem está na 1.12 atualiza mais uma vez pelo navegador, tocando em **Baixar**).
+- **iPhone/iPad e web:** o app da web (<https://cliqueprojeto.github.io/GCP-Calc/>) se atualiza sozinho ao abrir. O `.ipa` instalado por sideload é atualizado instalando o novo `.ipa` por cima, pela mesma ferramenta.
 
 ### Google Drive
 
@@ -330,6 +338,7 @@ As marcas e nomes citados (Google Drive, provedores de IA, paletas de editores e
 - **Subtotals and quick totals**: `Subtotal` adds only the group since the heading or the previous subtotal; `Total to pay`, `Total to receive`, `Profit`, `Balance`.
 - **Planned × Actual**: write `Fee: $5,000 | $4,200` (planned | actual) to get a % executed badge per line, `## Crew` subsections that roll up into `# Expenses`, ready lines (`Planned #Expenses`, `Actual #Expenses`, `% Executed`, `Balance`) and a Planned × Actual BI table with balance and % per group.
 - **Import spreadsheets and PDFs** (Excel, CSV, TXT, Markdown, PDF): stages and groups become sections, rows become quantity × price entries, with totals and a preview before inserting.
+- **New in 1.13:** **undo and redo** in the editor (buttons on every note, `Ctrl+Z` / `Ctrl+Y`); **solve math from an image** (photo of an expression, equation or function → the image appears in the note with the solution right below); the **assistant reads files** (PDF, Excel, CSV, TXT, Markdown, photos) and sends the content to your notes, organized; on **Android the app downloads and installs updates by itself**, over the current version, no uninstall needed.
 - **Your own templates**: save any note as a template with its own icon and color, share it as a text code or `.gcptpl` file, and import templates from other people. New built-ins: shopping list, pets, split the bill, road trip, BBQ, installments vs. cash, savings goal, back to school.
 - **Percentages** (`300 + 10%`, `20% of 300`, `50 as % of 200`), **variables**, labels, custom functions, `total`/`average`/`prev`, dates, `pmt`/`fv`/`pv`, hex and binary.
 - **Notes with name, color and icon** (1,500+ Lucide icons and emoji), folders, trash, templates and quick search (`Ctrl+K`).
@@ -339,7 +348,7 @@ As marcas e nomes citados (Google Drive, provedores de IA, paletas de editores e
 - **Themes**: premium, Omarchy-style code-editor palettes, classic light/dark, follow system and custom; **syntax colors configurable per theme**.
 - **Premium export**: PNG and PDF exactly as on screen, PDF with selectable text in the theme's look, editable Word and PowerPoint (native charts), and a smartly organized Excel (sections, formats, SUM/AVERAGE formulas, named variables and live formulas) — with all graphic elements.
 - **End-to-end encrypted Google Drive backup and sync** and `.gcpcalc` file backups.
-- **Automatic updates** from GitHub Releases (on startup, daily, weekly, every two weeks, monthly or never).
+- **Automatic updates** from GitHub Releases (on startup, daily, weekly, every two weeks, monthly or never), installed over the current version — no uninstall, your data stays.
 
 **Install:** download your file from the [latest release](https://github.com/cliqueprojeto/GCP-Calc/releases/latest) (see the table above).
 
@@ -361,6 +370,7 @@ As marcas e nomes citados (Google Drive, provedores de IA, paletas de editores e
 - **Subtotales y atajos**: `Subtotal` suma solo el grupo desde el título o el subtotal anterior; `Total por pagar`, `Total por cobrar`, `Ganancia`, `Saldo`. Recordatorios **por pagar o por cobrar**: al marcarlos como pagados o recibidos, el valor entra en el bloque de la nota vinculada.
 - **Previsto × Realizado**: escribe `Caché: € 5.000 | € 4.200` (previsto | realizado) para ver el % ejecutado por línea, subsecciones `## Equipo` que suman en `# Gastos`, líneas listas (`Previsto #Gastos`, `Realizado #Gastos`, `% Ejecutado`, `Saldo`) y una tabla BI con saldo y % por grupo.
 - **Importar hojas y PDF** (Excel, CSV, TXT, Markdown, PDF): etapas y grupos se vuelven secciones, las filas partidas con cantidad × precio, con totales y vista previa antes de insertar.
+- **Novedades de la 1.13:** **deshacer y rehacer** en el editor (botones en cada nota, `Ctrl+Z` / `Ctrl+Y`); **resolver matemáticas desde una imagen** (foto de una expresión, ecuación o función → la imagen aparece en la nota con la solución debajo); el **asistente lee archivos** (PDF, Excel, CSV, TXT, Markdown, fotos) y envía el contenido a tus notas, organizado; en **Android la app descarga e instala las actualizaciones sola**, encima de la versión actual, sin desinstalar.
 - **Plantillas propias**: guarda cualquier nota como plantilla con icono y color, compártela como código de texto o archivo `.gcptpl` e importa plantillas de otras personas. Nuevas incluidas: lista de compras, mascotas, dividir la cuenta, viaje en coche, asado, a plazos o al contado, meta de ahorro, vuelta al cole.
 - **Porcentajes** (`300 + 10%`, `20% de 300`, `50 en % de 200`), **variables**, etiquetas, funciones propias, `total`/`promedio`/`prev`, fechas, `pmt`/`fv`/`pv`, hexadecimal y binario.
 - **Notas con nombre, color e icono** (1.500+ iconos Lucide y emojis), carpetas, papelera, plantillas y búsqueda rápida (`Ctrl+K`).
@@ -370,7 +380,7 @@ As marcas e nomes citados (Google Drive, provedores de IA, paletas de editores e
 - **Temas**: premium, paletas de editores de código estilo Omarchy, clásicos claros/oscuros, seguir el sistema y personalizado; **colores de la sintaxis configurables por tema**.
 - **Exportación premium**: PNG y PDF idénticos a la pantalla, PDF con texto seleccionable con el estilo del tema, Word y PowerPoint editables (gráficos nativos) y Excel organizado de forma inteligente (secciones, formatos, fórmulas SUM/AVERAGE, variables con nombre y fórmulas vivas), con todos los elementos gráficos.
 - **Copia y sincronización cifradas en Google Drive** y copias en archivo `.gcpcalc`.
-- **Actualizaciones automáticas** desde GitHub Releases.
+- **Actualizaciones automáticas** desde GitHub Releases, instaladas encima de la versión actual — sin desinstalar y sin perder datos.
 
 **Instalación:** descarga tu archivo en la [última versión](https://github.com/cliqueprojeto/GCP-Calc/releases/latest) (ver la tabla de arriba).
 

@@ -151,17 +151,39 @@ export async function testProvider(p: AiProvider): Promise<AiProvider> {
   return { ...p, models: ranked.length ? ranked : ids, model: best, checkedAt: Date.now() };
 }
 
+export interface ChatImage {
+  /** ex.: image/jpeg */
+  mime: string;
+  /** conteúdo em base64, sem o prefixo "data:" */
+  data: string;
+}
+
 export interface ChatMessage {
   role: 'user' | 'assistant';
   content: string;
+  /** imagens enviadas junto (fotos de contas, expressões matemáticas…) — modelos com visão */
+  images?: ChatImage[];
 }
+
+const dataUrl = (i: ChatImage) => `data:${i.mime};base64,${i.data}`;
 
 export async function chat(p: AiProvider, system: string, messages: ChatMessage[], signal?: AbortSignal): Promise<string> {
   const model = p.model || FALLBACK_MODEL[p.kind] || '';
   switch (p.kind) {
     case 'anthropic': {
       const client = anthropicClient(p);
-      const res = await client.messages.create({ model, max_tokens: 16000, system, messages }, { signal });
+      const msgs = messages.map((m) =>
+        m.images?.length
+          ? {
+              role: m.role,
+              content: [
+                ...m.images.map((i) => ({ type: 'image' as const, source: { type: 'base64' as const, media_type: i.mime as 'image/jpeg', data: i.data } })),
+                { type: 'text' as const, text: m.content },
+              ],
+            }
+          : { role: m.role, content: m.content },
+      );
+      const res = await client.messages.create({ model, max_tokens: 16000, system, messages: msgs }, { signal });
       if (res.stop_reason === 'refusal') throw new Error('refusal');
       return res.content
         .filter((b): b is Anthropic.TextBlock => b.type === 'text')
@@ -172,7 +194,7 @@ export async function chat(p: AiProvider, system: string, messages: ChatMessage[
     case 'gemini': {
       const body = {
         systemInstruction: { parts: [{ text: system }] },
-        contents: messages.map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] })),
+        contents: messages.map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [...(m.images ?? []).map((i) => ({ inlineData: { mimeType: i.mime, data: i.data } })), { text: m.content }] })),
         generationConfig: { responseMimeType: 'application/json' },
       };
       const data = await json(
@@ -190,7 +212,7 @@ export async function chat(p: AiProvider, system: string, messages: ChatMessage[
         await netFetch(`${base(p)}/api/chat`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ model, stream: false, format: 'json', messages: [{ role: 'system', content: system }, ...messages] }),
+          body: JSON.stringify({ model, stream: false, format: 'json', messages: [{ role: 'system', content: system }, ...messages.map((m) => (m.images?.length ? { role: m.role, content: m.content, images: m.images.map((i) => i.data) } : { role: m.role, content: m.content }))] }),
           signal,
         }),
       );
@@ -207,7 +229,17 @@ export async function chat(p: AiProvider, system: string, messages: ChatMessage[
         await netFetch(`${base(p)}/chat/completions`, {
           method: 'POST',
           headers,
-          body: JSON.stringify({ model, messages: [{ role: 'system', content: system }, ...messages] }),
+          body: JSON.stringify({
+            model,
+            messages: [
+              { role: 'system', content: system },
+              ...messages.map((m) =>
+                m.images?.length
+                  ? { role: m.role, content: [...m.images.map((i) => ({ type: 'image_url', image_url: { url: dataUrl(i) } })), { type: 'text', text: m.content }] }
+                  : { role: m.role, content: m.content },
+              ),
+            ],
+          }),
           signal,
         }),
       );

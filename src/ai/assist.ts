@@ -4,6 +4,7 @@
  * campo numérico ou de texto — até chegar às linhas de cálculo que entram na nota.
  */
 import { chat, type ChatMessage } from './providers';
+import { filesContext, MATH_RULES, type AiFile } from './files';
 import type { AiProvider, Lang } from '../lib/types';
 
 export type StepInput = 'choice' | 'multi' | 'number' | 'text';
@@ -145,14 +146,15 @@ export async function resilientChat(
 /** Pede o próximo passo à IA a partir do objetivo, do contexto da nota e das respostas já dadas. */
 export async function nextStep(
   providers: AiProvider[],
-  opts: { lang: Lang; decimal: 'comma' | 'dot'; baseCurrency: string; goal: string; noteContext: string; turns: Turn[]; inline?: boolean },
+  opts: { lang: Lang; decimal: 'comma' | 'dot'; baseCurrency: string; goal: string; noteContext: string; turns: Turn[]; inline?: boolean; files?: AiFile[] },
   signal?: AbortSignal,
   onFallback?: (label: string) => void,
 ): Promise<AssistStep> {
   const messages: ChatMessage[] = [
     {
       role: 'user',
-      content: `Current note (lines with computed results after "→"):\n${opts.noteContext || '(empty)'}\n\nWhat I want: ${opts.goal}`,
+      content: `Current note (lines with computed results after "→"):\n${opts.noteContext || '(empty)'}\n\nWhat I want: ${opts.goal}${filesContext(opts.files ?? [])}`,
+      images: (opts.files ?? []).flatMap((f) => (f.image ? [f.image] : [])),
     },
   ];
   for (const t of opts.turns) {
@@ -162,6 +164,9 @@ export async function nextStep(
   let sys = systemPrompt(opts.lang, opts.decimal, opts.baseCurrency);
   if (opts.inline) {
     sys += `\n\nThe user typed this request directly inside the note (command "/ia"). Reply with "result" right away whenever possible: make reasonable assumptions and state them in a "//" comment line. Use "ask" only if an essential number is truly missing and cannot be assumed.`;
+  }
+  if (opts.files?.length) {
+    sys += `\n\nThe user attached files (their text or images are in the first message). Read them and bring what matters into the note as calculator lines: financial data goes into named sections (#Receitas / #Despesas or the file's own groups) with totals and "Saldo"; when the file has planned and actual values use "Item: R$ planned | R$ actual"; tables of quantities keep "qty × unit price". Do not copy irrelevant text. Prefer "result" right away.\n\n${MATH_RULES}`;
   }
   const raw = await resilientChat(providers, sys, messages, signal, onFallback);
   try {

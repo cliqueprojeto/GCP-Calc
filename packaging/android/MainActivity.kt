@@ -89,6 +89,11 @@ class MainActivity : TauriActivity() {
       fun permissionsPending(): Boolean = pending
       @JavascriptInterface
       fun allGranted(): Boolean = missing().isEmpty()
+      /** Atualização direta: baixa o APK novo, confere o SHA-256 e abre o instalador do Android por cima do app. */
+      @JavascriptInterface
+      fun updateApk(url: String, sha256: String) = downloadAndInstall(url, sha256)
+      @JavascriptInterface
+      fun canInstallUpdates(): Boolean = Build.VERSION.SDK_INT < 26 || packageManager.canRequestPackageInstalls()
     }, "GcpNative")
     // Cliente da WebView do Tauri com proteção contra queda do processo de renderização.
     webView.post { guardRenderer(webView) }
@@ -141,6 +146,89 @@ class MainActivity : TauriActivity() {
   override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
     super.onRequestPermissionsResult(requestCode, permissions, grantResults)
     if (requestCode == 4710) pending = false
+  }
+
+  // ------------------------------------------------------------ atualização do app
+  private fun updEvent(state: String, received: Long = 0, total: Long = 0, error: String = "") {
+    val wv = webView ?: return
+    val err = error.replace("\\", "").replace("'", " ").take(200)
+    wv.post { wv.evaluateJavascript("window.__gcpUpdate&&window.__gcpUpdate({state:'$state',received:$received,total:$total,error:'$err'})", null) }
+  }
+
+  private fun downloadAndInstall(url: String, sha256: String) {
+    Thread {
+      try {
+        val dir = java.io.File(cacheDir, "update").apply { mkdirs() }
+        dir.listFiles()?.forEach { it.delete() }
+        val apk = java.io.File(dir, "GCP-Calc-update.apk")
+        var conn = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+        var hops = 0
+        while (conn.responseCode in 300..399 && hops++ < 6) {
+          val next = conn.getHeaderField("Location") ?: break
+          conn.disconnect()
+          conn = java.net.URL(java.net.URL(url), next).openConnection() as java.net.HttpURLConnection
+        }
+        if (conn.responseCode != 200) throw Exception("HTTP ${conn.responseCode}")
+        val total = conn.contentLengthLong
+        val md = java.security.MessageDigest.getInstance("SHA-256")
+        var received = 0L
+        var lastTick = 0L
+        conn.inputStream.use { input ->
+          apk.outputStream().use { out ->
+            val buf = ByteArray(64 * 1024)
+            while (true) {
+              val n = input.read(buf)
+              if (n < 0) break
+              out.write(buf, 0, n)
+              md.update(buf, 0, n)
+              received += n
+              val now = System.currentTimeMillis()
+              if (now - lastTick > 250) {
+                lastTick = now
+                updEvent("progress", received, total)
+              }
+            }
+          }
+        }
+        val hex = md.digest().joinToString("") { "%02x".format(it) }
+        if (sha256.isNotBlank() && !hex.equals(sha256.trim(), ignoreCase = true)) {
+          apk.delete()
+          throw Exception("checksum")
+        }
+        updEvent("downloaded", received, total)
+        runOnUiThread { openInstaller(apk) }
+      } catch (e: Exception) {
+        updEvent("error", error = e.message ?: e.toString())
+      }
+    }.start()
+  }
+
+  private fun openInstaller(apk: java.io.File) {
+    if (Build.VERSION.SDK_INT >= 26 && !packageManager.canRequestPackageInstalls()) {
+      // primeira vez: o Android pede para permitir que o GCP-Calc instale as próprias atualizações
+      pendingApk = apk
+      updEvent("permission")
+      startActivity(Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, android.net.Uri.parse("package:$packageName")))
+      return
+    }
+    val uri = androidx.core.content.FileProvider.getUriForFile(this, "$packageName.fileprovider", apk)
+    val i = Intent(Intent.ACTION_VIEW).apply {
+      setDataAndType(uri, "application/vnd.android.package-archive")
+      addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    updEvent("installing")
+    startActivity(i)
+  }
+
+  private var pendingApk: java.io.File? = null
+
+  override fun onResume() {
+    super.onResume()
+    val apk = pendingApk ?: return
+    if (Build.VERSION.SDK_INT < 26 || packageManager.canRequestPackageInstalls()) {
+      pendingApk = null
+      if (apk.exists()) openInstaller(apk)
+    }
   }
 
   private fun push() {

@@ -90,12 +90,38 @@ export function isCheckDue(minGap = 0): boolean {
   return Date.now() - lastUpdateCheck >= Math.max(INTERVALS[updateFrequency], minGap);
 }
 
-export const canAutoInstall = (rel: ReleaseInfo) => isDesktop && !!rel.asset;
+type ApkNative = { updateApk?(url: string, sha256: string): void };
+const apkNative = () => (typeof window !== 'undefined' ? (window as unknown as { GcpNative?: ApkNative }).GcpNative : undefined);
+/** Android a partir da 1.13: o próprio app baixa e instala a atualização por cima. */
+export const canUpdateApkInApp = () => typeof apkNative()?.updateApk === 'function';
+
+export const canAutoInstall = (rel: ReleaseInfo) => !!rel.asset && (isDesktop || (/Android\.apk$/i.test(rel.asset.name) && canUpdateApkInApp()));
+
+/** Android: baixa o APK dentro do app (conferindo o SHA-256) e abre o instalador do sistema. */
+async function installApkInApp(rel: ReleaseInfo, onProgress: (received: number, total: number) => void) {
+  const shaText = await (await netFetch(rel.asset!.sha256Url)).text();
+  const sha = shaText.trim().split(/\s+/)[0] ?? '';
+  return new Promise<string>((resolve, reject) => {
+    const w = window as unknown as { __gcpUpdate?: (e: { state: string; received: number; total: number; error: string }) => void };
+    w.__gcpUpdate = (e) => {
+      if (e.state === 'progress' || e.state === 'downloaded') onProgress(e.received, e.total || rel.asset!.size);
+      else if (e.state === 'installing' || e.state === 'permission') {
+        delete w.__gcpUpdate;
+        resolve(e.state);
+      } else if (e.state === 'error') {
+        delete w.__gcpUpdate;
+        reject(new Error(e.error === 'checksum' ? 'SHA-256' : e.error));
+      }
+    };
+    apkNative()!.updateApk!(rel.asset!.url, sha);
+  });
+}
 
 export async function downloadAndInstall(rel: ReleaseInfo, onProgress: (received: number, total: number) => void) {
   if (!rel.asset) throw new Error('unsupported');
   if (!isDesktop) {
-    // Android: o sistema baixa e instala o APK pelo navegador
+    if (/Android\.apk$/i.test(rel.asset.name) && canUpdateApkInApp()) return installApkInApp(rel, onProgress);
+    // iPhone/iPad (.ipa) e versões antigas do app Android: abre o arquivo da release
     await openUrl(rel.asset.url);
     return '';
   }
