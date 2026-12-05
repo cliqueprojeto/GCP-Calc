@@ -42,7 +42,7 @@ import { useLang, useT, LOCALES } from '../i18n';
 import { THEMES, resolveTheme, SYN_KEYS, FONTS, type ThemeGroup, type SynKey } from '../lib/themes';
 import { CURRENCIES } from '../engine/currencies';
 import { useRates } from '../lib/rates';
-import { PROVIDERS, providerMeta, testProvider, guessProvider } from '../ai/providers';
+import { PROVIDERS, providerMeta, testProvider, guessProvider, loadModels, SUGGESTED } from '../ai/providers';
 import { APP_VERSION, isMobile, isTauri, openUrl, pickTextFile, platformInfo, saveTextFile, uid } from '../lib/platform';
 import { resetMicPosition } from './VoiceFab';
 import { downloadPrecise, preciseReady, preciseSupported, removePrecise } from '../lib/whisper';
@@ -539,17 +539,45 @@ function AiSettings() {
   const [testing, setTesting] = useState<string | null>(null);
   const [show, setShow] = useState<Record<string, boolean>>({});
   const save = (providers: AiProvider[], active = ai.active) => setSettings({ ai: { ...ai, providers, active } });
-  const update = (id: string, p: Partial<AiProvider>) => save(ai.providers.map((x) => (x.id === id ? { ...x, ...p } : x)));
+  // sempre sobre o estado mais recente (a lista de modelos chega depois, de forma assíncrona)
+  const update = (id: string, p: Partial<AiProvider>) => {
+    const cur = useData.getState().settings.ai;
+    setSettings({ ai: { ...cur, providers: cur.providers.map((x) => (x.id === id ? { ...x, ...p } : x)) } });
+  };
+  const [trying, setTrying] = useState('');
+  const [loading, setLoading] = useState<string | null>(null);
+  // com a chave colada, já lista todos os modelos da conta (sem precisar testar)
+  const loadTimer = useRef<Record<string, number>>({});
+  const autoLoad = (p: AiProvider) => {
+    clearTimeout(loadTimer.current[p.id]);
+    const meta = providerMeta(p.kind);
+    if (meta.needsKey && p.apiKey.trim().length < 12) return;
+    loadTimer.current[p.id] = window.setTimeout(async () => {
+      setLoading(p.id);
+      try {
+        const models = await loadModels(p);
+        if (models.length) {
+          const cur = useData.getState().settings.ai.providers.find((x) => x.id === p.id);
+          if (cur && cur.apiKey === p.apiKey && cur.kind === p.kind) update(p.id, { models, model: cur.model && models.includes(cur.model) ? cur.model : undefined });
+        }
+      } catch {
+        /* chave incompleta ou sem rede: o Testar API mostra o erro */
+      } finally {
+        setLoading(null);
+      }
+    }, 900);
+  };
   const test = async (p: AiProvider) => {
     setTesting(p.id);
     try {
-      const r = await testProvider(p);
+      const r = await testProvider(p, setTrying);
       update(p.id, r);
-      toast(t('ai.testOk', { n: r.models?.length ?? 0 }), 'ok');
+      toast(t('ai.testOk', { n: r.models?.length ?? 0 }) + ' · ' + t('ai.bestModel', { model: r.model ?? '' }), 'ok');
     } catch (e) {
       toast(t('ai.testFail', { error: String((e as Error)?.message || e).slice(0, 140) }), 'error');
     } finally {
       setTesting(null);
+      setTrying('');
     }
   };
   return (
@@ -581,7 +609,13 @@ function AiSettings() {
                   <input type="radio" checked={ai.active === p.id} onChange={() => save(ai.providers, p.id)} />
                   {t('ai.use')}
                 </label>
-                <Select value={p.kind} onChange={(kind) => update(p.id, { kind, name: providerMeta(kind).name, models: undefined, model: undefined, baseUrl: undefined })} options={PROVIDERS.map((x) => ({ value: x.kind, label: x.name }))} />
+                <Select
+                  value={p.kind}
+                  onChange={(kind) => {
+                    const patch = { kind, name: providerMeta(kind).name, models: undefined, model: undefined, baseUrl: undefined, checkedAt: undefined };
+                    update(p.id, patch);
+                    if (p.apiKey) autoLoad({ ...p, ...patch });
+                  }} options={PROVIDERS.map((x) => ({ value: x.kind, label: x.name }))} />
                 <button className="icon-btn" onClick={() => save(ai.providers.filter((x) => x.id !== p.id), ai.active === p.id ? ai.providers.find((x) => x.id !== p.id)?.id : ai.active)}>
                   <Trash2 size={15} />
                 </button>
@@ -608,7 +642,9 @@ function AiSettings() {
                       onChange={(e) => {
                         const k = e.target.value;
                         const g = guessProvider(k);
-                        update(p.id, g && g !== p.kind && !p.apiKey ? { apiKey: k, kind: g, name: providerMeta(g).name } : { apiKey: k });
+                        const patch = g && g !== p.kind && !p.apiKey ? { apiKey: k, kind: g, name: providerMeta(g).name } : { apiKey: k };
+                        update(p.id, { ...patch, checkedAt: undefined });
+                        autoLoad({ ...p, ...patch });
                       }}
                     />
                     <button className="icon-btn" onClick={() => setShow((s) => ({ ...s, [p.id]: !s[p.id] }))}>
@@ -619,13 +655,29 @@ function AiSettings() {
               )}
               {(p.kind === 'ollama' || p.kind === 'custom' || p.baseUrl) && (
                 <Field label={t('ai.baseUrl')}>
-                  <input className="input" value={p.baseUrl ?? ''} placeholder={meta.baseUrl} onChange={(e) => update(p.id, { baseUrl: e.target.value })} />
+                  <input
+                    className="input"
+                    value={p.baseUrl ?? ''}
+                    placeholder={meta.baseUrl}
+                    onChange={(e) => {
+                      update(p.id, { baseUrl: e.target.value });
+                      autoLoad({ ...p, baseUrl: e.target.value });
+                    }}
+                  />
                 </Field>
               )}
               <div className="ai-row">
                 <Field label={t('ai.model')}>
-                  {p.models?.length ? (
-                    <Select value={p.model ?? p.models[0]} onChange={(model) => update(p.id, { model })} options={p.models.map((m) => ({ value: m, label: m }))} />
+                  {p.models?.length || SUGGESTED[p.kind]?.length ? (
+                    <Select
+                      value={p.model ?? ''}
+                      onChange={(model) => update(p.id, { model: model || undefined })}
+                      options={[
+                        { value: '', label: `${t('ai.modelAuto')}${p.models?.[0] ? ` · ${p.models[0]}` : ''}` },
+                        ...(p.models?.length ? p.models : SUGGESTED[p.kind]!).map((m) => ({ value: m, label: m })),
+                        ...(p.model && !(p.models?.length ? p.models : SUGGESTED[p.kind]!).includes(p.model) ? [{ value: p.model, label: p.model }] : []),
+                      ]}
+                    />
                   ) : (
                     <input className="input" value={p.model ?? ''} placeholder={t('ai.modelAuto')} onChange={(e) => update(p.id, { model: e.target.value })} />
                   )}
@@ -634,7 +686,14 @@ function AiSettings() {
                   {testing === p.id ? <Loader2 size={15} className="spin" /> : <ShieldCheck size={15} />} {t('ai.test')}
                 </button>
               </div>
-              {p.checkedAt && <small className="ok-text">✓ {t('ai.checked')}</small>}
+              {testing === p.id && trying && <small className="muted">{t('ai.trying', { model: trying })}</small>}
+              {loading === p.id && (
+                <small className="muted">
+                  <Loader2 size={12} className="spin" /> {t('ai.loadingModels')}
+                </small>
+              )}
+              {testing !== p.id && loading !== p.id && !!p.models?.length && <small className="muted">{t('ai.modelsListed', { n: p.models.length })}</small>}
+              {p.checkedAt && <small className="ok-text">✓ {t('ai.checked')}{p.model ? ` · ${p.model}` : ''}</small>}
             </div>
           );
         })}

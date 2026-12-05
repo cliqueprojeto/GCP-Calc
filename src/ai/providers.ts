@@ -94,7 +94,7 @@ export async function listModels(p: AiProvider): Promise<string[]> {
   }
 }
 
-const EXCLUDE = /(embed|whisper|tts|audio|speech|transcri|dall-e|image|imagen|veo|moderation|realtime|rerank|guard|computer-use|aqa|babbage|davinci|instruct|ocr|sora|gpt-3\.5)/i;
+const EXCLUDE = /(embed|whisper|tts|audio|speech|transcri|dall-e|image|imagen|veo|moderation|realtime|rerank|guard|computer-use|aqa|babbage|davinci|instruct|ocr|sora|gpt-3\.5|-live|robotics|lyria|search-preview|deep-research)/i;
 
 function versionOf(id: string): number {
   const m = id.match(/(\d+(?:[.-]\d)?)/);
@@ -115,7 +115,9 @@ export function scoreModel(kind: AiProviderId, raw: string): number {
     const tier = /opus/.test(name) ? 400 : /fable|mythos/.test(name) ? 390 : /sonnet/.test(name) ? 300 : /haiku/.test(name) ? 150 : 100;
     s = tier + ver * 10;
   } else if (/^(gpt|o\d)/.test(name)) s = 200 + versionOf(name) * 30;
-  else if (/gemini/.test(name)) s = 200 + versionOf(name.replace('gemini-', '')) * 30 + (/pro/.test(name) ? 40 : /flash/.test(name) ? 20 : 0);
+  // Gemini: a versão mais nova primeiro; dentro dela, Flash antes de Pro (funciona na chave
+  // gratuita do Google AI Studio e é rápido) — o teste confere qual responde de fato
+  else if (/gemini/.test(name)) s = 200 + versionOf(name.replace('gemini-', '')) * 30 + (/flash/.test(name) && !/lite/.test(name) ? 25 : /pro/.test(name) ? 20 : /flash/.test(name) ? 10 : 0);
   else s = 150 + versionOf(name) * 3;
   if (/(^|[-_.])(nano|tiny)([-_.]|$)/.test(name)) s -= 70;
   else if (/(^|[-_.])(mini|lite|small)([-_.]|$)/.test(name)) s -= 40;
@@ -135,7 +137,7 @@ export function rankModels(kind: AiProviderId, ids: string[]): string[] {
 export const FALLBACK_MODEL: Partial<Record<AiProviderId, string>> = {
   anthropic: 'claude-opus-5-5',
   openai: 'gpt-5',
-  gemini: 'gemini-2.5-pro',
+  gemini: 'gemini-3.5-flash',
   mistral: 'mistral-large-latest',
   groq: 'llama-3.3-70b-versatile',
   deepseek: 'deepseek-chat',
@@ -143,12 +145,54 @@ export const FALLBACK_MODEL: Partial<Record<AiProviderId, string>> = {
   openrouter: 'anthropic/claude-opus-5-5',
 };
 
-/** Testa a chave: lista e ordena os modelos e devolve o provedor atualizado. */
-export async function testProvider(p: AiProvider): Promise<AiProvider> {
+/** Modelos sugeridos antes de a chave listar os reais. */
+export const SUGGESTED: Partial<Record<AiProviderId, string[]>> = {
+  anthropic: ['claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5'],
+  openai: ['gpt-5', 'gpt-5-mini', 'gpt-5-nano', 'gpt-4.1', 'gpt-4o'],
+  gemini: ['gemini-3.5-flash', 'gemini-3.5-pro', 'gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-2.5-flash-lite'],
+  mistral: ['mistral-large-latest', 'mistral-medium-latest', 'mistral-small-latest', 'pixtral-large-latest'],
+  groq: ['llama-3.3-70b-versatile', 'openai/gpt-oss-120b', 'qwen/qwen3-32b'],
+  deepseek: ['deepseek-chat', 'deepseek-reasoner'],
+  xai: ['grok-4', 'grok-3', 'grok-3-mini'],
+  openrouter: ['anthropic/claude-opus-5-5', 'openai/gpt-5', 'google/gemini-3.5-flash'],
+};
+
+/** Lista todos os modelos da conta, do melhor para o mais simples (sem testar). */
+export async function loadModels(p: AiProvider): Promise<string[]> {
   const ids = await listModels(p);
   const ranked = rankModels(p.kind, ids);
-  const best = p.model && ids.includes(p.model) ? p.model : ranked[0] || FALLBACK_MODEL[p.kind] || ids[0];
-  return { ...p, models: ranked.length ? ranked : ids, model: best, checkedAt: Date.now() };
+  return ranked.length ? ranked : ids;
+}
+
+const withTimeout = <T,>(pr: Promise<T>, ms: number) =>
+  new Promise<T>((res, rej) => {
+    const t = setTimeout(() => rej(new Error('timeout')), ms);
+    pr.then((v) => (clearTimeout(t), res(v)), (e) => (clearTimeout(t), rej(e)));
+  });
+
+/**
+ * Testa a chave: lista todos os modelos e conversa de verdade com os melhores, do mais capaz
+ * para o mais simples, até um responder — esse vira o modelo do provedor. Assim uma chave
+ * gratuita (que não tem acesso aos modelos Pro, por exemplo) fica com o melhor que funciona.
+ */
+export async function testProvider(p: AiProvider, onTry?: (model: string) => void): Promise<AiProvider> {
+  const ids = await listModels(p);
+  const ranked = rankModels(p.kind, ids);
+  const list = ranked.length ? ranked : ids;
+  const candidates = [...new Set([...list.slice(0, 8), FALLBACK_MODEL[p.kind]].filter((m): m is string => !!m && (!ids.length || ids.includes(m))))];
+  let lastErr: unknown = new Error('no-model');
+  for (const m of candidates) {
+    onTry?.(m);
+    try {
+      await withTimeout(chat({ ...p, model: m }, 'Reply with only this JSON: {"ok":true}', [{ role: 'user', content: 'ping' }]), 30_000);
+      return { ...p, models: list, model: m, checkedAt: Date.now() };
+    } catch (e) {
+      lastErr = e;
+      // chave inválida: nenhum modelo vai responder
+      if (/\b(401|403)\b|api key not valid|invalid api key|unauthor/i.test(String((e as Error)?.message ?? e))) throw e;
+    }
+  }
+  throw lastErr;
 }
 
 export interface ChatImage {
@@ -168,7 +212,7 @@ export interface ChatMessage {
 const dataUrl = (i: ChatImage) => `data:${i.mime};base64,${i.data}`;
 
 export async function chat(p: AiProvider, system: string, messages: ChatMessage[], signal?: AbortSignal): Promise<string> {
-  const model = p.model || FALLBACK_MODEL[p.kind] || '';
+  const model = p.model || (p.models?.length ? rankModels(p.kind, p.models)[0] : undefined) || FALLBACK_MODEL[p.kind] || '';
   switch (p.kind) {
     case 'anthropic': {
       const client = anthropicClient(p);

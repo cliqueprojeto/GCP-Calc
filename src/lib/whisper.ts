@@ -1,5 +1,60 @@
 /** Transcrição offline embutida (Whisper). */
 import type { Lang } from './types';
+import { isTauri, netFetch } from './platform';
+
+/** no app instalado o download passa pela janela principal (ver newWorker); a chave de teste força o mesmo caminho na web */
+const useProxy = () => isTauri || ls.get('gcp-calc:whisper-proxy') === '1';
+/** servidor de modelos alternativo (testes/espelhos); padrão: huggingface.co */
+const hfHost = () => ls.get('gcp-calc:hf-host') || undefined;
+
+/** progresso do download do modelo preciso (0–100), pelos arquivos grandes */
+let onDownload: ((p: number) => void) | null = null;
+
+/**
+ * Cria o worker do Whisper. No app instalado, os downloads do Hugging Face pedidos pelo worker
+ * são feitos aqui, pelo cliente HTTP do sistema (a WebView do macOS/Linux bloqueava ou trocava
+ * a resposta).
+ */
+function newWorker(): Worker {
+  const w = new Worker(new URL('./whisperWorker.ts', import.meta.url), { type: 'module' });
+  w.addEventListener('message', async (e: MessageEvent) => {
+    if (e.data?.type !== 'fetch') return;
+    const { id, url, headers } = e.data as { id: number; url: string; headers?: Record<string, string> };
+    try {
+      const res = await netFetch(url, { headers });
+      const keep: Record<string, string> = {};
+      for (const k of ['content-type', 'content-range', 'etag']) {
+        const v = res.headers.get(k);
+        if (v) keep[k] = v;
+      }
+      const total = Number(res.headers.get('content-length') || 0);
+      let body: ArrayBuffer;
+      if (res.body && total > 5_000_000 && onDownload) {
+        const reader = res.body.getReader();
+        const parts: Uint8Array[] = [];
+        let got = 0;
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          parts.push(value);
+          got += value.length;
+          onDownload(Math.min(99, Math.round((got / total) * 100)));
+        }
+        const all = new Uint8Array(got);
+        let o = 0;
+        for (const p of parts) {
+          all.set(p, o);
+          o += p.length;
+        }
+        body = all.buffer;
+      } else body = await res.arrayBuffer();
+      w.postMessage({ type: 'fetchResult', id, ok: res.ok, status: res.status, headers: keep, body }, [body]);
+    } catch (err) {
+      w.postMessage({ type: 'fetchResult', id, ok: false, status: 0, headers: {}, error: String((err as Error)?.message ?? err) });
+    }
+  });
+  return w;
+}
 
 let worker: Worker | null = null;
 let available: boolean | null = null;
@@ -71,8 +126,9 @@ export const preciseReady = () => ls.get(PRECISE_KEY) === 'ready';
 export const preciseWanted = () => ls.get(PRECISE_KEY) === 'ready' || ls.get(PRECISE_KEY) === 'local';
 /** aparelho aguenta o modelo preciso? (computador ou celular com 6 GB+) */
 export const preciseSupported = () => !isPhone || ((navigator as unknown as { deviceMemory?: number }).deviceMemory ?? 0) >= 6;
-const MODELS = preciseWanted() && preciseSupported() ? [PRECISE, ...BUILTIN] : BUILTIN;
-let model = MODELS[0];
+/** lista na hora (o preciso entra logo depois de baixado, sem reabrir o app) */
+const models = () => (preciseWanted() && preciseSupported() ? [PRECISE, ...BUILTIN] : BUILTIN);
+let model = models()[0];
 export const currentModel = () => model;
 /** No celular o modelo só carrega quando for mesmo transcrever (não ao abrir a tela de voz). */
 export const preloadOffline = () => !isPhone;
@@ -82,7 +138,7 @@ export async function offlineAvailable(): Promise<boolean> {
   if (offlineDisabledHere() || lowMemory()) return false;
   if (available !== null) return available;
   available = false;
-  for (const m of MODELS) {
+  for (const m of models()) {
     // o preciso vem da internet na primeira vez e fica no cache do aparelho
     if (m === PRECISE && preciseReady()) {
       model = m;
@@ -106,7 +162,7 @@ export async function offlineAvailable(): Promise<boolean> {
 
 export const offlineReady = () => ready;
 
-const getWorker = () => (worker ??= new Worker(new URL('./whisperWorker.ts', import.meta.url), { type: 'module' }));
+const getWorker = () => (worker ??= newWorker());
 
 /** Começa a carregar o modelo já (a primeira carga pode levar mais de um minuto em alguns aparelhos). */
 export function warmUp(lang: Lang): Promise<void> {
@@ -129,7 +185,7 @@ export function warmUp(lang: Lang): Promise<void> {
       }
     };
     w.addEventListener('message', h);
-    w.postMessage({ warm: true, lang: { pt: 'portuguese', en: 'english', es: 'spanish' }[lang], task: 'transcribe', base: base(), model, remote: model === PRECISE });
+    w.postMessage({ warm: true, lang: { pt: 'portuguese', en: 'english', es: 'spanish' }[lang], task: 'transcribe', base: base(), model, remote: model === PRECISE, proxy: useProxy(), host: hfHost() });
   });
   return warming;
 }
@@ -225,7 +281,7 @@ export async function transcribeOffline(input: Blob | Float32Array, lang: Lang, 
       reject(new Error(e.message || 'whisper'));
     };
     const copy = new Float32Array(audio);
-    w.postMessage({ audio: copy, lang: { pt: 'portuguese', en: 'english', es: 'spanish' }[lang], task: opts.translate ? 'translate' : 'transcribe', base: base(), model, remote: model === PRECISE }, [copy.buffer]);
+    w.postMessage({ audio: copy, lang: { pt: 'portuguese', en: 'english', es: 'spanish' }[lang], task: opts.translate ? 'translate' : 'transcribe', base: base(), model, remote: model === PRECISE, proxy: useProxy(), host: hfHost() }, [copy.buffer]);
   });
 }
 
@@ -234,16 +290,20 @@ export async function transcribeOffline(input: Blob | Float32Array, lang: Lang, 
  * onProgress recebe 0–100.
  */
 export async function downloadPrecise(lang: Lang, onProgress: (p: number) => void): Promise<void> {
-  const w = new Worker(new URL('./whisperWorker.ts', import.meta.url), { type: 'module' });
+  const w = newWorker();
+  onDownload = onProgress;
   await new Promise<void>((resolve, reject) => {
     w.onmessage = (e) => {
-      if (e.data.type === 'progress') onProgress(e.data.p);
+      if (e.data.type === 'progress' && !useProxy()) onProgress(e.data.p);
       else if (e.data.type === 'ready') resolve();
       else if (e.data.type === 'error') reject(new Error(e.data.s));
     };
     w.onerror = (e) => reject(new Error(e.message || 'whisper'));
-    w.postMessage({ warm: true, lang: { pt: 'portuguese', en: 'english', es: 'spanish' }[lang], task: 'transcribe', base: base(), model: PRECISE, remote: true });
-  }).finally(() => w.terminate());
+    w.postMessage({ warm: true, lang: { pt: 'portuguese', en: 'english', es: 'spanish' }[lang], task: 'transcribe', base: base(), model: PRECISE, remote: true, proxy: useProxy(), host: hfHost() });
+  }).finally(() => {
+    onDownload = null;
+    w.terminate();
+  });
   ls.set(PRECISE_KEY, 'ready');
   // a próxima transcrição já usa o preciso
   worker?.terminate();
@@ -261,5 +321,10 @@ export function removePrecise() {
   warming = null;
   available = null;
   model = BUILTIN[0];
-  void caches?.delete?.('transformers-cache');
+  void (typeof caches !== 'undefined' ? caches.delete('transformers-cache') : Promise.resolve());
+  try {
+    indexedDB.deleteDatabase('gcp-calc-models');
+  } catch {
+    /* sem IndexedDB */
+  }
 }

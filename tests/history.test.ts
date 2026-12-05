@@ -28,3 +28,14 @@ describe('desfazer / refazer', () => {
     vi.useRealTimers();
   });
 });
+
+import { rankModels } from '../src/ai/providers';
+describe('ordem dos modelos', () => {
+  it('Gemini: versão mais nova e Flash antes de Pro', () => {
+    const r = rankModels('gemini', ['gemini-2.5-pro', 'gemini-3.5-pro', 'gemini-3.5-flash', 'gemini-3.5-flash-lite', 'gemini-2.5-flash', 'text-embedding-004', 'gemini-2.5-flash-native-audio', 'gemini-live-2.5-flash']);
+    expect(r[0]).toBe('gemini-3.5-flash');
+    expect(r[1]).toBe('gemini-3.5-pro');
+    expect(r).not.toContain('text-embedding-004');
+    expect(r).not.toContain('gemini-live-2.5-flash');
+  });
+});
