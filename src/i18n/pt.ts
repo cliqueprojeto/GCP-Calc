@@ -442,6 +442,7 @@ export const pt = {
   'voice.modelBuiltinHint': "Rápido e pequeno, mas erra mais — principalmente em frases longas e nomes.",
   'voice.modelPrecise': "Modelo preciso (Whisper small)",
   'voice.modelPreciseHint': "Bem mais acertos em português. Leva um pouco mais para transcrever.",
+  'voice.preciseOffer': "Baixar modelo mais preciso (~250 MB, uma vez só)",
   'voice.preciseGet': "Baixar modelo preciso (~250 MB)",
   'voice.preciseRemove': "Voltar ao leve",
   'voice.preciseDone': "Modelo preciso pronto: as próximas transcrições offline já usam ele.",

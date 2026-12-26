@@ -22,6 +22,12 @@
 - Antes de restaurar, o app guarda o estado atual num **backup novo**, para dar para voltar atrás. Notas criadas depois do backup vão para a **lixeira**.
 - Backups feitos com uma frase-senha antiga também podem ser restaurados: o app pede a frase da época.
 
+### 🎙️ Transcrição mais precisa
+- **Com IA configurada e internet, a IA transcreve primeiro** também no computador. Antes o app usava o modelo offline mesmo com a IA pronta. Se ela falhar, a transcrição sai no próprio aparelho.
+- A IA recebe o áudio sem compressão e os **nomes que já estão na nota**, para acertar a grafia de itens, categorias e pessoas. OpenAI e Groq passam a usar primeiro os modelos de transcrição mais completos.
+- Prefere que o áudio não saia do aparelho? Marque **Transcrever só neste aparelho** na tela de voz.
+- **Offline:** um filtro novo limpa o som do microfone antes da transcrição, e o **modelo mais preciso** pode ser baixado com um toque na própria tela de voz (~250 MB, uma vez só). Nos nossos testes com vozes sintéticas em português do Brasil, ele errou menos da metade das palavras que o modelo leve errou.
+
 ### 🔄 Atualizações com aviso e um clique
 - Quando sai uma versão nova, aparecem uma **notificação do sistema** e um aviso no app com **Atualizar agora**. A verificação também acontece com o app aberto, na frequência que você escolheu.
 - **macOS:** o app baixa, confere, troca a versão e **reabre sozinho**, sem arrastar nada. Num Mac Apple Silicon com a versão Intel instalada, a atualização já traz a versão nativa.

@@ -444,6 +444,7 @@ export const en: Dict = {
   'voice.modelBuiltinHint': "Fast and small, but makes more mistakes — especially with long sentences and names.",
   'voice.modelPrecise': "Precise model (Whisper small)",
   'voice.modelPreciseHint': "Much more accurate. Takes a bit longer to transcribe.",
+  'voice.preciseOffer': "Download the more accurate model (~250 MB, one time)",
   'voice.preciseGet': "Download precise model (~250 MB)",
   'voice.preciseRemove': "Back to light",
   'voice.preciseDone': "Precise model ready: the next offline transcriptions already use it.",

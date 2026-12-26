@@ -3,7 +3,7 @@
  * com prévia, para inserir no bloco — e, se quiser, organizar e guardar o áudio na nota.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, ListTree, Loader2, Mic, Pause, RefreshCw, Square, Trash2, Lightbulb } from 'lucide-react';
+import { Check, Download, ListTree, Loader2, Mic, Pause, RefreshCw, Square, Trash2, Lightbulb } from 'lucide-react';
 import { Modal, Toggle } from './ui';
 import { evaluateDocument, newDocState } from '../engine/evaluate';
 import { currencySymbol, formatValue, type EvalContext, type FormatOptions } from '../engine/value';
@@ -11,7 +11,7 @@ import { audioProviders, blobToDataUrl, canLiveDictate, canRecord, itemNames, MA
 import { dictationGoal, dictationItems } from '../lib/dictation';
 import { classifyTerm, type Kind } from '../engine/vocab';
 import type { KnownNames } from '../lib/voiceFormulas';
-import { enableOfflineHere, offlineAvailable, offlineDisabledHere, offlineReady, preciseReady, preloadOffline, transcribeOffline, warmUp } from '../lib/whisper';
+import { downloadPrecise, enableOfflineHere, offlineAvailable, offlineDisabledHere, offlineReady, preciseReady, preciseSupported, preloadOffline, transcribeOffline, warmUp } from '../lib/whisper';
 import { useData } from '../store/data';
 import { toast, useUi } from '../store/ui';
 import { nextStep, orderedProviders } from '../ai/assist';
@@ -63,6 +63,25 @@ export function VoiceCapture({ ctx, fmt, noteContext, existing, known, blockText
   const [translate, setTranslate] = useState(false);
   const [model, setModel] = useState<'loading' | 'ready' | 'error' | null>(null);
   const [modelErr, setModelErr] = useState('');
+  const [getting, setGetting] = useState<number | null>(null);
+  const getPrecise = async () => {
+    setGetting(0);
+    try {
+      await downloadPrecise(ctx.lang, setGetting);
+      toast(t('voice.preciseDone'), 'ok');
+      if (preloadOffline()) {
+        setModel('loading');
+        await warmUp(ctx.lang).then(
+          () => setModel('ready'),
+          (e) => (setModel('error'), setModelErr(String((e as Error)?.message ?? e))),
+        );
+      }
+    } catch (e) {
+      toast(t('voice.preciseFail', { err: String((e as Error)?.message ?? e).slice(0, 120) }), 'error');
+    } finally {
+      setGetting(null);
+    }
+  };
   const [workStart, setWorkStart] = useState(0);
   const [, tick] = useState(0);
   useEffect(() => {
@@ -247,6 +266,11 @@ export function VoiceCapture({ ctx, fmt, noteContext, existing, known, blockText
           <p className="muted small">
             {useAi && !translate ? t(offline ? 'voice.aiThenOffline' : 'voice.aiOk', { name: audioAi[0].name }) : offline ? t('voice.offlineOk') : canLiveDictate() ? t('voice.liveOk') : useAi ? t('voice.aiOk', { name: audioAi[0].name }) : t('voice.noAi')}
           </p>
+          {offline && !useAi && preciseSupported() && (!preciseReady() || getting !== null) && (
+            <button className="btn sm" disabled={getting !== null} onClick={() => void getPrecise()}>
+              {getting !== null ? <Loader2 size={14} className="spin" /> : <Download size={14} />} {getting !== null ? `${getting}%` : t('voice.preciseOffer')}
+            </button>
+          )}
           {offline && !audioAi.length && (
             // dica: o modelo offline sozinho é simples; com uma IA configurada fica bem mais preciso
             <div className="voice-tip">
