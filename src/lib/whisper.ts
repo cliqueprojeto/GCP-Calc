@@ -246,7 +246,7 @@ export function cleanAudio(x: Float32Array, sr = 16000): Float32Array {
   return out;
 }
 
-export async function transcribeOffline(input: Blob | Float32Array, lang: Lang, opts: { translate?: boolean; onStatus?: (s: 'loading' | 'working' | number) => void } = {}): Promise<string> {
+export async function transcribeOffline(input: Blob | Float32Array, lang: Lang, opts: { translate?: boolean; prompt?: string; onStatus?: (s: 'loading' | 'working' | number) => void } = {}): Promise<string> {
   const audio = cleanAudio(input instanceof Float32Array ? input : await toPcm16k(input));
   if (audio.length < 1600) throw new Error('áudio vazio');
   const w = getWorker();
@@ -281,7 +281,7 @@ export async function transcribeOffline(input: Blob | Float32Array, lang: Lang, 
       reject(new Error(e.message || 'whisper'));
     };
     const copy = new Float32Array(audio);
-    w.postMessage({ audio: copy, lang: { pt: 'portuguese', en: 'english', es: 'spanish' }[lang], task: opts.translate ? 'translate' : 'transcribe', base: base(), model, remote: model === PRECISE, proxy: useProxy(), host: hfHost() }, [copy.buffer]);
+    w.postMessage({ audio: copy, prompt: model === PRECISE ? opts.prompt : undefined, langCode: lang, lang: { pt: 'portuguese', en: 'english', es: 'spanish' }[lang], task: opts.translate ? 'translate' : 'transcribe', base: base(), model, remote: model === PRECISE, proxy: useProxy(), host: hfHost() }, [copy.buffer]);
   });
 }
 

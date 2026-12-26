@@ -159,6 +159,7 @@ export function VoiceCapture({ ctx, fmt, noteContext, existing, known, blockText
         // áudio cru do microfone (não depende do decodificador do sistema); senão, o arquivo gravado
         text = await transcribeOffline(r.pcm16k ?? r.blob, ctx.lang, {
           translate,
+          prompt,
           onStatus: (s) => setStatus(s === 'working' ? t('voice.offlineWorking') : t('voice.offlineLoading')),
         });
         if (!text.trim()) offlineErr = t('voice.offlineEmpty');

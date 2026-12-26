@@ -7,6 +7,7 @@ import { ensureMic } from './permissions';
 import type { AiProvider, Lang } from './types';
 import { base, json } from '../ai/providers';
 import { netFetch } from './platform';
+import { echoes } from './echo';
 
 export const MAX_RECORD_MS = 5 * 60_000;
 
@@ -339,9 +340,6 @@ async function transcribeWith(p: AiProvider, audio: Uint8Array, mime: string, la
   }
   throw lastErr;
 }
-
-const plain = (x: string) => x.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
-const echoes = (text: string, prompt: string) => plain(text).length > 12 && plain(prompt).includes(plain(text));
 
 /** Transcreve com o primeiro provedor que funcionar. */
 export async function transcribe(providers: AiProvider[], blob: Blob, lang: Lang, prompt = voicePrompt(lang, [])): Promise<string> {

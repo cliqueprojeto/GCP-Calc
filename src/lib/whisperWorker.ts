@@ -5,6 +5,8 @@
  */
 import { env, pipeline, type AutomaticSpeechRecognitionPipeline } from '@huggingface/transformers';
 
+import { echoes } from './echo';
+
 let asr: Promise<AutomaticSpeechRecognitionPipeline> | null = null;
 
 // ---------------------------------------------------------------- app instalado (Tauri)
@@ -58,8 +60,24 @@ const idbCache = {
   },
 };
 
+/**
+ * Áudio curto com contexto (estilo do ditado e nomes da nota). O contexto entra como "texto
+ * anterior", do jeito que o Whisper espera. Só no modelo preciso: no leve ele não ajudou nos testes.
+ */
+async function withPrompt(run: AutomaticSpeechRecognitionPipeline, audio: Float32Array, lang: string, prompt: string): Promise<string> {
+  const p = run as unknown as {
+    tokenizer: { encode(t: string, o: object): number[]; decode(ids: number[], o: object): string };
+    processor(a: Float32Array): Promise<object>;
+    model: { generate(o: object): Promise<{ tolist(): (number | bigint)[][] }> };
+  };
+  const enc = (t: string) => p.tokenizer.encode(t, { add_special_tokens: false });
+  const ids = [...enc('<|startofprev|>'), ...enc(' ' + prompt).slice(-180), ...['<|startoftranscript|>', `<|${lang}|>`, '<|transcribe|>', '<|notimestamps|>'].flatMap(enc)];
+  const out = await p.model.generate({ ...(await p.processor(audio)), decoder_input_ids: ids, max_new_tokens: 220 });
+  return p.tokenizer.decode(out.tolist()[0].map(Number).slice(ids.length), { skip_special_tokens: true }).trim();
+}
+
 type FetchReply = { type: 'fetchResult'; id: number; ok: boolean; status: number; headers: Record<string, string>; body?: ArrayBuffer; error?: string };
-self.onmessage = async (e: MessageEvent<{ audio?: Float32Array; lang: string; task: 'transcribe' | 'translate'; base: string; warm?: boolean; model?: string; remote?: boolean; proxy?: boolean; host?: string } | FetchReply>) => {
+self.onmessage = async (e: MessageEvent<{ audio?: Float32Array; prompt?: string; langCode?: string; lang: string; task: 'transcribe' | 'translate'; base: string; warm?: boolean; model?: string; remote?: boolean; proxy?: boolean; host?: string } | FetchReply>) => {
   if ('type' in e.data && e.data.type === 'fetchResult') {
     const r = e.data;
     const p = pending.get(r.id);
@@ -69,7 +87,7 @@ self.onmessage = async (e: MessageEvent<{ audio?: Float32Array; lang: string; ta
     else p.resolve(new Response(r.status === 204 || r.status === 304 ? null : (r.body ?? null), { status: r.status, headers: { ...r.headers, 'content-length': String(r.body?.byteLength ?? 0) } }));
     return;
   }
-  const { audio, lang, task, base, warm, proxy } = e.data as Exclude<typeof e.data, FetchReply>;
+  const { audio, prompt, langCode, lang, task, base, warm, proxy } = e.data as Exclude<typeof e.data, FetchReply>;
   const model = (e.data as { model?: string }).model || 'onnx-community/whisper-base';
   try {
     if (!asr) {
@@ -117,6 +135,14 @@ self.onmessage = async (e: MessageEvent<{ audio?: Float32Array; lang: string; ta
       return;
     }
     postMessage({ type: 'status', s: 'working' });
+    if (prompt && langCode && task === 'transcribe' && audio.length <= 29 * 16000) {
+      const guess = await withPrompt(run, audio, langCode, prompt).catch(() => '');
+      // repetiu o contexto ou entrou em laço: refaz sem ele
+      if (guess && !echoes(guess, prompt) && !/(.{8,}?)\1{2,}/s.test(guess)) {
+        postMessage({ type: 'done', text: guess });
+        return;
+      }
+    }
     const out = (await run(audio, { language: lang, task, chunk_length_s: 30, stride_length_s: 5, no_repeat_ngram_size: 4 } as never)) as { text: string } | { text: string }[];
     const text = (Array.isArray(out) ? out.map((x) => x.text).join(' ') : out.text).trim();
     postMessage({ type: 'done', text });
