@@ -50,7 +50,7 @@ import { DriveGuide, parseGoogleClientJson } from './DriveGuide';
 import { CollabSettings } from './Collab';
 import { RELEASES_URL, REPO, canAutoInstall } from '../lib/updater';
 import { installUpdate, runUpdateCheck, useUpdateStore } from './UpdateBanner';
-import { account, connect, disconnect, backupNow, listBackups, restoreBackup, syncNow, verifyPassphraseAgainstCloud, hasBuiltInClient, hasCloudData, cancelConnect, clientConfig, type CloudFile } from '../cloud/cloud';
+import { account, connect, disconnect, backupNow, listBackups, restoreBackup, syncNow, verifyPassphraseAgainstCloud, hasBuiltInClient, hasCloudData, cancelConnect, canMigrate, migrateToBuiltIn, clientConfig, type CloudFile } from '../cloud/cloud';
 import { useSync, SYNC_DELAYS, syncSoon } from '../cloud/autosync';
 import { seal, open as openSealed, type Sealed } from '../cloud/crypto';
 import type { AiProvider, DataDoc, UpdateFrequency } from '../lib/types';
@@ -833,12 +833,21 @@ function BackupSettings() {
       setFiles(await listBackups());
     });
 
+  const backupLabel = (f: CloudFile) => `${t(f.name.startsWith('GCP-Calc-sync') ? 'cloud.fileSync' : 'cloud.fileBackup')}${f.device ? ` · ${f.device}` : ''}`;
+
   /** Login do Google no navegador e, na sequência, a frase-senha: criar (primeiro aparelho) ou repetir a mesma. */
   const connectGoogle = () =>
     run('connect', async () => {
-      await connect();
-      toast(t('cloud.connected'), 'ok');
-      if (useData.getState().settings.cloud.passphrase) return void syncSoon();
+      if (canMigrate()) {
+        const { backups } = await migrateToBuiltIn();
+        toast(t('cloud.migrated', { n: backups }), 'ok');
+      } else {
+        await connect();
+        toast(t('cloud.connected'), 'ok');
+      }
+      const current = useData.getState().settings.cloud.passphrase;
+      // a frase deste aparelho já vale, a não ser que a conta tenha dados cifrados com outra
+      if (current && (await verifyPassphraseAgainstCloud(current)) !== 'wrong') return void syncSoon();
       const existing = await hasCloudData();
       const v = await askText({ title: t('cloud.passphrase'), message: t(existing ? 'cloud.passExisting' : 'cloud.passCreate'), password: true, placeholder: t('cloud.passPlaceholder') });
       if (v) await savePass(v);
@@ -906,6 +915,20 @@ function BackupSettings() {
           </div>
         </div>
 
+        {canMigrate() && isTauri && (
+          <div className="sync-warn">
+            <CloudAlert size={16} />
+            <span>{t('cloud.migrateText')}</span>
+            {busy === 'connect' && (
+              <button className="btn sm" onClick={cancelConnect}>
+                {t('common.cancel')}
+              </button>
+            )}
+            <button className="btn google" disabled={!!busy} onClick={connectGoogle}>
+              {busy === 'connect' ? <Loader2 size={16} className="spin" /> : <GoogleG />} {t(busy === 'connect' ? 'cloud.waiting' : 'cloud.migrateBtn')}
+            </button>
+          </div>
+        )}
         {acc && !cloud.passphrase && (
           <div className="sync-warn">
             <CloudAlert size={16} />
@@ -1021,7 +1044,7 @@ function BackupSettings() {
             {files && !files.length && <p className="muted">{t('cloud.noBackups')}</p>}
             {files?.map((f) => (
               <div key={f.id} className="backup-row">
-                <span>{f.name}</span>
+                <span>{backupLabel(f)}</span>
                 <small>{new Date(f.modified).toLocaleString(LOCALES[lang])}</small>
                 <button className="btn sm" onClick={async () => (await askConfirm({ message: t('cloud.restoreConfirm'), ok: t('cloud.restoreBtn') })) && void restoreCloud(f.id)}>
                   <RotateCcw size={14} /> {t('cloud.restoreBtn')}

@@ -1,11 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 /** Google Drive de mentira: só o que o app usa (listar, baixar, enviar, atualizar e apagar). */
-const drive = new Map<string, { name: string; body: string; modified: number }>();
+type F = { name: string; body: string; modified: number; description?: string };
+/** uma pasta oculta por cadastro (o token diz qual) */
+const drives: Record<string, Map<string, F>> = {};
+let drive = new Map<string, F>();
 let clock = 1;
 vi.mock('../src/lib/platform', async (orig) => ({
   ...(await orig<typeof import('../src/lib/platform')>()),
   netFetch: async (url: string, init: RequestInit = {}) => {
+    drive = drives[(init.headers as Record<string, string>).Authorization] ??= new Map();
     const u = new URL(url);
     const id = u.pathname.split('/files/')[1];
     const json = (o: unknown) => new Response(JSON.stringify(o));
@@ -18,29 +22,29 @@ vi.mock('../src/lib/platform', async (orig) => ({
     if (init.method === 'POST') {
       const [, meta, content] = String(init.body).split(/--gcpcalc\w+/).map((p) => p.split('\r\n\r\n')[1]?.trim());
       const key = `f${++clock}`;
-      drive.set(key, { name: JSON.parse(meta).name, body: content, modified: clock * 1000 });
+      drive.set(key, { name: JSON.parse(meta).name, description: JSON.parse(meta).description, body: content, modified: clock * 1000 });
       return json(stamp(key));
     }
     if (id) return new Response(drive.get(id)!.body);
-    const files = [...drive].map(([k, f]) => ({ ...stamp(k), name: f.name, size: String(f.body.length) }));
+    const files = [...drive].map(([k, f]) => ({ ...stamp(k), name: f.name, description: f.description, size: String(f.body.length) }));
     return json({ files: files.sort((a, b) => b.modifiedTime.localeCompare(a.modifiedTime)) });
   },
 }));
 
 const { useData } = await import('../src/store/data');
-const { backupNow, listBackups, restoreBackup, syncNow } = await import('../src/cloud/cloud');
+const { backupNow, listBackups, migrateToBuiltIn, restoreBackup, syncNow } = await import('../src/cloud/cloud');
 
 const S = () => useData.getState();
 const active = () => S().notes.filter((n) => !n.deleted).map((n) => n.title).sort();
 const wait = () => new Promise((r) => setTimeout(r, 5));
 const backupId = async () => (await listBackups()).filter((f) => f.name.startsWith('GCP-Calc-backup-')).pop()!.id;
-const connect = (passphrase = 'frase-secreta') =>
-  S().setSettings((s) => ({ cloud: { ...s.cloud, passphrase, keep: 3, accounts: [{ provider: 'gdrive', accessToken: 'x', expiresAt: Date.now() + 1e9, connectedAt: 0 }] } }));
+const connect = (passphrase = 'frase-secreta', accessToken = 'x') =>
+  S().setSettings((s) => ({ cloud: { ...s.cloud, passphrase, keep: 3, accounts: [{ provider: 'gdrive', accessToken, expiresAt: Date.now() + 1e9, connectedAt: 0 }] } }));
 const emptyDevice = () => useData.setState({ notes: [], folders: [], tags: [], templates: [], reminders: [], inbox: [], shares: [] });
 
 describe('restauração completa da nuvem', () => {
   beforeEach(() => {
-    drive.clear();
+    for (const k of Object.keys(drives)) delete drives[k];
     emptyDevice();
     connect();
   });
@@ -115,5 +119,39 @@ describe('restauração completa da nuvem', () => {
     expect(active()).toEqual(['Atual']);
     await restoreBackup(id, 'frase-secreta');
     expect(active()).toEqual(['Do backup']);
+  });
+
+  it('migra do cadastro antigo (JSON) para o login direto levando notas, pastas e backups', async () => {
+    // computador já no login novo
+    connect('frase-secreta', 'novo');
+    S().createNote({ title: 'Do computador' });
+    await syncNow();
+    // telefone no cadastro antigo: outra pasta oculta
+    emptyDevice();
+    connect('frase-secreta', 'antigo');
+    S().setSettings((s) => ({ cloud: { ...s.cloud, googleClientId: 'meu.apps.googleusercontent.com' } }));
+    S().createNote({ title: 'Do telefone' });
+    S().createFolder('Projetos');
+    await backupNow();
+
+    // login cancelado: continua como estava
+    await expect(migrateToBuiltIn(() => Promise.reject(new Error('cancelled')))).rejects.toThrow('cancelled');
+    expect(S().settings.cloud.googleClientId).toBe('meu.apps.googleusercontent.com');
+    expect(S().settings.cloud.accounts[0].accessToken).toBe('antigo');
+
+    const { backups } = await migrateToBuiltIn(async () => connect('frase-secreta', 'novo'));
+    expect(backups).toBe(1);
+    expect(S().settings.cloud.googleClientId).toBe('');
+    await syncNow();
+    expect(active()).toEqual(['Do computador', 'Do telefone']);
+
+    // de volta ao computador: recebe tudo e consegue restaurar o backup do telefone
+    emptyDevice();
+    await syncNow();
+    expect(active()).toEqual(['Do computador', 'Do telefone']);
+    await wait();
+    await restoreBackup(await backupId());
+    expect(active()).toEqual(['Do telefone']);
+    expect(S().folders.filter((f) => !f.deleted).map((f) => f.name)).toEqual(['Projetos']);
   });
 });

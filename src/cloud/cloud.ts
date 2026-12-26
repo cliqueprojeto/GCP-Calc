@@ -38,6 +38,8 @@ export interface CloudFile {
   name: string;
   size: number;
   modified: number;
+  /** aparelho que gravou (a partir da 1.14) */
+  device?: string;
 }
 
 export const SYNC_NAME = 'GCP-Calc-sync.gcpcalc';
@@ -176,18 +178,18 @@ const GD = 'https://www.googleapis.com/drive/v3';
 const GDU = 'https://www.googleapis.com/upload/drive/v3';
 
 export async function listFiles(): Promise<CloudFile[]> {
-  const q = new URLSearchParams({ spaces: 'appDataFolder', fields: 'files(id,name,size,modifiedTime)', orderBy: 'modifiedTime desc', pageSize: '200' });
+  const q = new URLSearchParams({ spaces: 'appDataFolder', fields: 'files(id,name,size,modifiedTime,description)', orderBy: 'modifiedTime desc', pageSize: '200' });
   const data = await (await api(`${GD}/files?${q}`)).json();
-  return (data.files || []).map((f: any) => ({ id: f.id, name: f.name, size: +f.size || 0, modified: Date.parse(f.modifiedTime) }));
+  return (data.files || []).map((f: any) => ({ id: f.id, name: f.name, size: +f.size || 0, modified: Date.parse(f.modifiedTime), device: f.description || undefined }));
 }
 
-async function upload(name: string, content: string, existingId?: string): Promise<number | undefined> {
+async function upload(name: string, content: string, existingId?: string, device = deviceName()): Promise<number | undefined> {
   if (existingId) {
     const r = await api(`${GDU}/files/${existingId}?uploadType=media&fields=id,modifiedTime`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: content });
     return modTime(await r.json().catch(() => null));
   }
   const boundary = 'gcpcalc' + Math.random().toString(36).slice(2);
-  const meta = JSON.stringify({ name, parents: ['appDataFolder'] });
+  const meta = JSON.stringify({ name, description: device, parents: ['appDataFolder'] });
   const body = `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${meta}\r\n--${boundary}\r\nContent-Type: application/json\r\n\r\n${content}\r\n--${boundary}--`;
   const r = await api(`${GDU}/files?uploadType=multipart&fields=id,modifiedTime`, { method: 'POST', headers: { 'Content-Type': `multipart/related; boundary=${boundary}` }, body });
   return modTime(await r.json().catch(() => null));
@@ -294,6 +296,45 @@ export async function syncNow(opts: { known?: number; localChanged?: boolean } =
   }
   useData.getState().setSettings((s) => ({ cloud: { ...s.cloud, lastSync: Date.now() } }));
   return { pulled, pushed: ahead, remoteModified };
+}
+
+/** Conectado (ou configurado) com um cliente OAuth próprio, num app que já traz o login pronto? */
+export const canMigrate = () => hasBuiltInClient() && !!useData.getState().settings.cloud.googleClientId;
+
+/**
+ * Passa do cliente OAuth próprio (JSON) para o login direto do app. O Google separa a pasta oculta
+ * por cadastro: sem isto, um aparelho no cadastro antigo e outro no novo nunca veriam os mesmos dados.
+ * Traz o que estava na nuvem antiga, conecta pelo novo e leva junto os backups (já cifrados).
+ * Se o login novo não for concluído, tudo volta a ser como era.
+ */
+export async function migrateToBuiltIn(login: () => Promise<unknown> = connect): Promise<{ backups: number }> {
+  const before = useData.getState().settings.cloud;
+  const old: { name: string; body: string; device?: string }[] = [];
+  if (before.accounts.length) {
+    try {
+      if (before.passphrase) await syncNow();
+      for (const f of (await listBackups()).filter((x) => x.name !== SYNC_NAME)) old.push({ name: f.name, body: await download(f.id), device: f.device });
+    } catch (e) {
+      // acesso antigo expirado ou frase trocada: segue com o que está neste aparelho
+      console.warn('nuvem antiga', e);
+    }
+  }
+  useData.getState().setSettings((s) => ({ cloud: { ...s.cloud, accounts: [], googleClientId: '', googleClientSecret: '' } }));
+  try {
+    await login();
+  } catch (e) {
+    useData.getState().setSettings((s) => ({ cloud: { ...s.cloud, accounts: before.accounts, googleClientId: before.googleClientId, googleClientSecret: before.googleClientSecret } }));
+    throw e;
+  }
+  const have = new Set((await listFiles()).map((f) => f.name));
+  let backups = 0;
+  // do mais antigo para o mais novo, para a ordem continuar a mesma
+  for (const f of old.reverse()) {
+    if (have.has(f.name)) f.name = f.name.replace('.gcpcalc', '-antigo.gcpcalc');
+    await upload(f.name, f.body, undefined, f.device);
+    backups++;
+  }
+  return { backups };
 }
 
 /** Já existe sincronização do GCP-Calc nesta conta (outro aparelho)? */
