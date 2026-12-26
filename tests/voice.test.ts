@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { itemNames, resampleTo16k, toWav, transcribe, voicePrompt } from '../src/lib/voice';
+import { dictationToLines } from '../src/lib/dictation';
 import type { AiProvider } from '../src/lib/types';
 
 const tone = (hz: number, rate: number) => Float32Array.from({ length: rate }, (_, i) => Math.sin((2 * Math.PI * hz * i) / rate));
@@ -41,4 +42,20 @@ describe('transcrição', () => {
     const groq = { id: 'g', kind: 'groq', name: 'Groq', apiKey: 'k', model: '', baseUrl: 'https://x.test' } as unknown as AiProvider;
     await expect(transcribe([groq], toWav(tone(440, 16000)), 'pt')).rejects.toThrow('empty');
   });
+});
+
+describe('preço falado sem "centavos"', () => {
+  const lines = (x: string) => dictationToLines(x, 'pt', { decimal: 'comma', symbol: 'R$' });
+  it.each([
+    ['paguei a conta de luz de R$ 150 e a internet de R$ 99 e 90.', ['Conta luz: R$ 150', 'Internet: R$ 99,90']],
+    ['comprei arroz por 27 reais e 90 centavos, feijão por 8 e 49 e café por 18 e 75.', ['Arroz: R$ 27,90', 'Feijão: R$ 8,49', 'Café: R$ 18,75']],
+    ['pedágio 47 e 60, estacionamento 35', ['Pedágio: R$ 47,60', 'Estacionamento: R$ 35']],
+    ['luz 1.150 e 90 centavos', ['Luz: R$ 1.150,90']],
+    ['aluguel R$ 1.200, som 1.250,50. Cachê 4800', ['Aluguel: R$ 1.200', 'Som: R$ 1.250,50', 'Cachê: R$ 4.800']],
+    ['faxina 1200 e 50', ['Faxina: R$ 1.200,50']],
+    ['coordenação previsto 3000 reais e realizado 2750', ['Coordenação: R$ 3.000 | R$ 2.750']],
+    ['3 camisetas por 25 e 50', ['Camisetas: 3 * R$ 25,50']],
+    ['café 18 e pão 5', ['Café: R$ 18', 'Pão: R$ 5']],
+    ['café 18 e 2 pães 5', ['Café: R$ 18', 'Pães: 2 * R$ 5']],
+  ])('%s', (said, out) => expect(lines(said)).toEqual(out));
 });

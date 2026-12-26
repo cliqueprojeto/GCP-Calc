@@ -101,6 +101,8 @@ export function wordsToNumbers(text: string, lang?: Lang): string {
 /** "8 reais e 49 centavos" → "8,49 reais"; "1 mil e 200" → "1200" */
 function normalizeMoney(t: string, lang: Lang, dec: string): string {
   let s = t.replace(/(\d+)\s*(?:reais|real|dólares|dolares|dollars?|euros?|pesos?)\s*(?:e|and|y|con)\s*(\d{1,2})\s*(?:centavos?|cents?|céntimos?|centimos?)/gi, (_, a, b) => `${a}${dec}${b.padStart(2, '0')} ${lang === 'en' ? 'dollars' : lang === 'es' ? 'euros' : 'reais'}`);
+  // preço falado do jeito comum: "99 e 90", "R$ 8 e 49", "150 e 90 centavos" (o que vem depois não pode ser outra palavra: "8 e 49 pães")
+  s = s.replace(/(?<![\d.,])(\d{1,3}(?:[.,]\d{3})+|\d+)\s*(?:reais|real|dollars?|euros?|pesos?)?\s+(?:e|and|y|con)\s+(\d{1,2})(?=\s*(?:$|[;!?]|[.,](?!\d)|(?:reais|centavos?|cents?|c[eé]ntimos?|dollars?|euros?|pesos?)(?!\p{L})|(?:e|and|y|mais)\s+\p{L}))(?:\s*(?:centavos?|cents?|c[eé]ntimos?))?/giu, (_, a, b) => `${a}${dec}${b.padStart(2, '0')}`);
   s = s.replace(/(\d+)\s*mil\s*(?:e|y)?\s*(\d{1,3})(?![\p{L}\p{N}])/giu, (_, a, b) => String(+a * 1000 + +b));
   s = s.replace(/(\d+)\s*(?:mil|thousand)(?![\p{L}\p{N}])/giu, (_, a) => String(+a * 1000));
   return s;
@@ -125,7 +127,7 @@ export function dictationItems(text: string, lang: Lang, opts: { decimal: 'comma
   // frases que pedem cálculo viram fórmulas (com as seções e variáveis da nota); o resto, lançamentos
   const formulas: { line: string; formula: true }[] = [];
   const entries: string[] = [];
-  for (const sentence of text.split(/[.!?;\n]+/).map((x) => x.trim()).filter(Boolean)) {
+  for (const sentence of text.split(/[!?;\n]+|\.+(?!\d)/).map((x) => x.trim()).filter(Boolean)) {
     const f = buildFormula(sentence, opts.known ?? { sections: [], vars: [] }, lang);
     if (f) formulas.push({ line: f, formula: true });
     else entries.push(sentence);
@@ -182,7 +184,7 @@ function entryItems(text: string, lang: Lang, opts: { decimal: 'comma' | 'dot'; 
   const src = normalizeMoney(wordsToNumbers(text.replace(/\s+/g, ' ').trim(), lang), lang, dec);
   // separa itens: pontuação, quebras e " e " / " and " / " y " antes de uma palavra
   const parts = src
-    .split(/[;\n]|[.!?](?=\s|$)|,(?=\s*\D)|\s+(?:e|and|y|mais|plus)\s+(?=[\p{L}])/u)
+    .split(/[;\n]|[.!?](?=\s|$)|,(?=\s*\D)|\s+(?:e|and|y|mais|plus)\s+(?=[\p{L}])|(?<=\d|reais|real|centavos)\s+(?:e|and|y)\s+(?=\d+\s+\p{L})/u)
     .map((x) => x.trim())
     .filter(Boolean);
   const out: DictItem[] = [];
@@ -266,7 +268,7 @@ function entryItems(text: string, lang: Lang, opts: { decimal: 'comma' | 'dot'; 
     if (!label) label = p.slice(last.index! + last[0].length).replace(FILLERS[lang], ' ').replace(/\s+/g, ' ').trim();
     if (!label) label = lang === 'en' ? 'Item' : 'Item';
     // milhares com separador ("10000" → "10.000")
-    if (/^\d{4,}$/.test(value)) value = value.replace(/\B(?=(\d{3})+(?!\d))/g, opts.decimal === 'comma' ? '.' : ',');
+    value = value.replace(/^\d{4,}(?=$|[.,]\d{1,2}$)/, (n) => n.replace(/\B(?=(\d{3})+(?!\d))/g, opts.decimal === 'comma' ? '.' : ','));
     value = `${opts.symbol} ${value}${mult}`;
     const sign = income ? '' : '';
     const tone = income ? 'income' : said ?? classifyTerm(label) ?? overall;

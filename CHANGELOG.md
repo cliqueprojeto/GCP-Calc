@@ -27,6 +27,7 @@
 - A IA recebe o áudio sem compressão e os **nomes que já estão na nota**, para acertar a grafia de itens, categorias e pessoas. OpenAI e Groq passam a usar primeiro os modelos de transcrição mais completos.
 - Prefere que o áudio não saia do aparelho? Marque **Transcrever só neste aparelho** na tela de voz.
 - **Offline:** um filtro novo limpa o som do microfone antes da transcrição, e o **modelo mais preciso** pode ser baixado com um toque na própria tela de voz (~250 MB, uma vez só). Nos nossos testes com vozes sintéticas em português, ele errou menos da metade das palavras que o modelo leve errou.
+- **Valores falados corrigidos na conversão sem IA:** “internet 99 e 90” agora vira `R$ 99,90` (antes virava 99 × 90), e “R$ 1.200” não é mais cortado no ponto.
 
 ### 🔄 Atualizações com aviso e um clique
 - Quando sai uma versão nova, aparecem uma **notificação do sistema** e um aviso no app com **Atualizar agora**. A verificação também acontece com o app aberto, na frequência que você escolheu.
