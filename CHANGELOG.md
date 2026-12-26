@@ -26,7 +26,7 @@
 - **Com IA configurada e internet, a IA transcreve primeiro** também no computador. Antes o app usava o modelo offline mesmo com a IA pronta. Se ela falhar, a transcrição sai no próprio aparelho.
 - A IA recebe o áudio sem compressão e os **nomes que já estão na nota**, para acertar a grafia de itens, categorias e pessoas. OpenAI e Groq passam a usar primeiro os modelos de transcrição mais completos.
 - Prefere que o áudio não saia do aparelho? Marque **Transcrever só neste aparelho** na tela de voz.
-- **Offline:** um filtro novo limpa o som do microfone antes da transcrição, e o **modelo mais preciso** pode ser baixado com um toque na própria tela de voz (~250 MB, uma vez só). Nos nossos testes com vozes sintéticas em português do Brasil, ele errou menos da metade das palavras que o modelo leve errou.
+- **Offline:** um filtro novo limpa o som do microfone antes da transcrição, e o **modelo mais preciso** pode ser baixado com um toque na própria tela de voz (~250 MB, uma vez só). Nos nossos testes com vozes sintéticas em português, ele errou menos da metade das palavras que o modelo leve errou.
 
 ### 🔄 Atualizações com aviso e um clique
 - Quando sai uma versão nova, aparecem uma **notificação do sistema** e um aviso no app com **Atualizar agora**. A verificação também acontece com o app aberto, na frequência que você escolheu.
