@@ -833,7 +833,8 @@ function BackupSettings() {
       setFiles(await listBackups());
     });
 
-  const backupLabel = (f: CloudFile) => `${t(f.name.startsWith('GCP-Calc-sync') ? 'cloud.fileSync' : 'cloud.fileBackup')}${f.device ? ` · ${f.device}` : ''}`;
+  // a sincronização junta todos os aparelhos: só os backups têm um aparelho de origem
+  const backupLabel = (f: CloudFile) => (f.name.startsWith('GCP-Calc-sync') ? t('cloud.fileSync') : `${t('cloud.fileBackup')}${f.device ? ` · ${f.device}` : ''}`);
 
   /** Login do Google no navegador e, na sequência, a frase-senha: criar (primeiro aparelho) ou repetir a mesma. */
   const connectGoogle = () =>
