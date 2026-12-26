@@ -1,5 +1,6 @@
 /** Notificações do sistema (desktop e Android) com reserva para o navegador. */
-import { isMobile, isTauri } from './platform';
+import { invoke } from '@tauri-apps/api/core';
+import { isMacApp, isMobile, isTauri } from './platform';
 
 /** id numérico estável (32 bits) a partir de um texto */
 export function numId(s: string): number {
@@ -19,6 +20,7 @@ const asset = (p: string) => `${import.meta.env.BASE_URL}${p}`;
 
 export async function systemNotify(title: string, body: string, key?: string, extra: NotifyExtra = {}) {
   try {
+    if (isMacApp) return await invoke<boolean>('notify_show', { id: key ?? String(Date.now()), title, body });
     if (isTauri) {
       const { sendNotification, isPermissionGranted } = await import('@tauri-apps/plugin-notification');
       if (!(await isPermissionGranted())) return false;

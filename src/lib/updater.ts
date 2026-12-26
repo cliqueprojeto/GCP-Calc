@@ -4,7 +4,7 @@
  */
 import { invoke } from '@tauri-apps/api/core';
 import { APP_VERSION, isDesktop, isTauri, netFetch, openUrl, platformInfo } from './platform';
-import { useData } from '../store/data';
+import { flushSave, useData } from '../store/data';
 import type { UpdateFrequency } from './types';
 
 export const REPO = 'cliqueprojeto/GCP-Calc';
@@ -129,6 +129,8 @@ export async function downloadAndInstall(rel: ReleaseInfo, onProgress: (received
   const un = await listen<{ received: number; total: number }>('update-progress', (e) => onProgress(e.payload.received, e.payload.total));
   try {
     const info = await platformInfo();
+    // o app fecha para trocar de versão: grava tudo antes
+    await flushSave();
     const path = await invoke<string>('update_download', { url: rel.asset.url, sha256Url: rel.asset.sha256Url, fileName: rel.asset.name });
     await invoke('update_install', { path, kind: info.package });
     return path;

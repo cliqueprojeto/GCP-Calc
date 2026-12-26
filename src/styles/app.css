@@ -5119,3 +5119,13 @@ html {
   white-space: nowrap;
   max-width: 180px;
 }
+
+/* login com o Google e aviso de atualização */
+.btn.google { background: #fff; color: #1f1f1f; border-color: #dadce0; font-weight: 600; }
+.btn.google:hover:not(:disabled) { background: #f3f5f8; }
+.own-client { align-self: flex-start; font-size: 12px; }
+.upd-banner { position: fixed; right: 20px; bottom: 20px; z-index: 150; display: flex; align-items: center; gap: 12px; padding: 12px 14px; max-width: calc(100vw - 40px); border-radius: 14px; border: 1px solid var(--accent); background: var(--bg); color: var(--text); box-shadow: 0 12px 34px rgb(0 0 0 / 0.35); }
+.upd-banner > svg { color: var(--accent); flex: none; }
+.upd-banner > div { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; min-width: 150px; }
+.upd-banner .prog-track { width: 100%; }
+.upd-banner.mobile { left: 12px; right: 12px; bottom: calc(var(--safe-b, 0px) + 84px); }

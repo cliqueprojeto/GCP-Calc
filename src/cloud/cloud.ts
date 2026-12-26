@@ -73,7 +73,12 @@ async function tokenRequest(params: Record<string, string>) {
   return data as { access_token: string; refresh_token?: string; expires_in: number; id_token?: string };
 }
 
+let attempt = 0;
+/** Desiste do login em andamento (ex.: a pessoa fechou o navegador). */
+export const cancelConnect = () => void attempt++;
+
 export async function connect(): Promise<CloudAccount> {
+  const mine = ++attempt;
   if (!isTauri) throw new Error('desktop-only');
   const { clientId, clientSecret } = clientConfig();
   if (!clientId) throw new Error('missing-client-id');
@@ -90,18 +95,20 @@ export async function connect(): Promise<CloudAccount> {
     code_challenge_method: 'S256',
     state,
     access_type: 'offline',
-    prompt: 'consent',
+    prompt: 'consent select_account',
   });
   await openUrl(`${AUTH}?${q}`);
 
   let url: string | null = null;
   const deadline = Date.now() + 5 * 60_000;
   while (!url && Date.now() < deadline) {
-    await new Promise((r) => setTimeout(r, 1000));
+    await new Promise((r) => setTimeout(r, 700));
+    if (mine !== attempt) throw new Error('cancelled');
     url = await invoke<string | null>('oauth_result', { port });
   }
   if (!url) throw new Error('timeout');
   const params = new URL(url).searchParams;
+  if (params.get('error') === 'access_denied') throw new Error('cancelled');
   if (params.get('error')) throw new Error(params.get('error_description') || params.get('error')!);
   if (params.get('state') !== state) throw new Error('state-mismatch');
   const code = params.get('code');
@@ -228,9 +235,10 @@ function stamp() {
   return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}_${z(d.getHours())}-${z(d.getMinutes())}`;
 }
 
-export async function backupNow() {
+export async function backupNow(rotate = true) {
   const snap = await makeSnapshot();
   await upload(`${BACKUP_PREFIX}${stamp()}.gcpcalc`, JSON.stringify(snap));
+  if (!rotate) return;
   const keep = useData.getState().settings.cloud.keep || 10;
   const files = (await listFiles()).filter((f) => f.name.startsWith(BACKUP_PREFIX));
   for (const f of files.slice(keep)) await removeFile(f.id).catch(() => undefined);
@@ -241,9 +249,20 @@ export async function listBackups() {
   return (await listFiles()).filter((f) => f.name.startsWith(BACKUP_PREFIX) || f.name === SYNC_NAME);
 }
 
-/** Restaura um backup: substitui os dados locais (o atual vira backup antes). */
+/**
+ * Restaura um backup: os dados voltam a ser os dele, neste e nos outros aparelhos. Antes, o estado
+ * atual (junto com o que já está na nuvem) vira um backup novo, para dar para voltar atrás.
+ */
 export async function restoreBackup(id: string, pass?: string) {
   const doc = await openSnapshot(await download(id), pass);
+  if (!Array.isArray(doc.notes)) throw new Error('invalid-format');
+  const synced = (await listFiles()).find((f) => f.name === SYNC_NAME);
+  if (synced) {
+    // novidades de outros aparelhos entram no backup de segurança (se a frase-senha for a mesma)
+    const remote = await openSnapshot(await download(synced.id)).catch(() => null);
+    if (remote) useData.getState().mergeRemote(remote);
+  }
+  await backupNow(false);
   useData.getState().importDoc(doc, 'replace');
 }
 
@@ -276,6 +295,9 @@ export async function syncNow(opts: { known?: number; localChanged?: boolean } =
   useData.getState().setSettings((s) => ({ cloud: { ...s.cloud, lastSync: Date.now() } }));
   return { pulled, pushed: ahead, remoteModified };
 }
+
+/** Já existe sincronização do GCP-Calc nesta conta (outro aparelho)? */
+export const hasCloudData = async () => (await listFiles()).some((f) => f.name === SYNC_NAME);
 
 /** Confere se a frase-senha abre o arquivo de sincronização já existente (aparelho novo). */
 export async function verifyPassphraseAgainstCloud(pass: string): Promise<'ok' | 'wrong' | 'empty'> {

@@ -2,9 +2,13 @@
 
 O GCP-Calc guarda backups e o arquivo de sincronização numa **pasta oculta e exclusiva do aplicativo** no seu Google Drive (escopo `drive.appdata`). O app **não enxerga nem altera** seus outros arquivos, e essa pasta não aparece na sua lista do Drive. Tudo é **cifrado com AES-256-GCM** antes de sair do aparelho, com uma chave derivada (PBKDF2-SHA256) da frase-senha que você escolhe.
 
-> **Atalho:** se a sua versão já vem com um cliente OAuth (aparece “Pronto para conectar” em *Configurações → Backup e sincronização*), pule direto para [Conectar](#8-conecte-e-defina-a-frase-senha). O passo a passo abaixo é para criar o **seu próprio** cliente — leva uns 10 minutos e é feito **uma única vez**; o mesmo arquivo serve para todos os seus aparelhos.
+## Conectar (nada para configurar)
 
-O mesmo guia está dentro do app: **Configurações → Backup e sincronização → Guia passo a passo**.
+1. **Configurações → Backup e sincronização → Entrar com o Google**.
+2. Escolha a conta no navegador e permita o acesso. A tela do Google mostra **GCP-Neuro Notas**: é o cadastro compartilhado entre os aplicativos da Gestão Cultural Pro, e cada app só mexe nos próprios arquivos.
+3. De volta ao app, defina a **frase-senha** (a mesma em todos os aparelhos). Ela nunca sai do aparelho e não pode ser recuperada.
+
+O restante deste guia é **opcional**, para quem prefere usar o próprio cliente OAuth. No app, ele fica em **Opções avançadas: usar meu próprio cliente OAuth**.
 
 ---
 
@@ -90,7 +94,7 @@ Importe **o mesmo JSON**, conecte com **a mesma conta Google** e use **a mesma f
 
 ## Para quem publica o app (GitHub Actions)
 
-Para o build já vir com um cliente OAuth pronto (“Pronto para conectar”), crie em **Settings → Secrets and variables → Actions** do repositório:
+O botão **Entrar com o Google** depende destes segredos; sem eles a release não é gerada. Crie em **Settings → Secrets and variables → Actions** do repositório:
 
 | Segredo | Uso |
 |---|---|

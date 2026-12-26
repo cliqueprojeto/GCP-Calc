@@ -10,6 +10,9 @@ export const isAndroid = typeof navigator !== 'undefined' && /Android/i.test(nav
 /** App instalado em computador (onde existe o atualizador interno). */
 export const isDesktop = isTauri && !isMobile;
 
+/** App instalado num Mac: as permissões vêm direto do macOS. */
+export const isMacApp = isDesktop && /Mac/.test(navigator.userAgent);
+
 export const APP_VERSION: string = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : 'dev';
 
 // ------------------------------------------------------------ armazenamento

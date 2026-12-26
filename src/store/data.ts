@@ -98,6 +98,16 @@ function mergeLists<T extends { id: string; updated: number; deleted?: number }>
   return { list: [...map.values()], pulled, ahead };
 }
 
+/**
+ * Troca a lista pela do backup de um jeito que a sincronização respeita: o que veio do backup passa
+ * a ser o mais recente e o que não estava nele é marcado como excluído (as notas vão para a lixeira).
+ * Só trocar a lista não basta: a nuvem ainda tem as versões mais novas e desfaria a restauração.
+ */
+function replaceList<T extends { id: string; updated: number; deleted?: number }>(local: T[], backup: T[], at: number): T[] {
+  const ids = new Set(backup.map((x) => x.id));
+  return [...backup.map((x) => ({ ...x, updated: at })), ...local.filter((x) => !ids.has(x.id)).map((x) => ({ ...x, deleted: x.deleted ?? at, updated: at }))];
+}
+
 export const useData = create<DataState>((set, get) => ({
   loaded: false,
   notes: [],
@@ -280,7 +290,20 @@ export const useData = create<DataState>((set, get) => ({
   },
 
   importDoc(doc, mode) {
-    if (mode === 'replace') set((s) => ({ notes: doc.notes, folders: doc.folders, tags: doc.tags, templates: doc.templates ?? [], reminders: doc.reminders ?? [], inbox: doc.inbox ?? [], shares: doc.shares ?? [], rev: s.rev + 1 }));
+    if (mode === 'replace') {
+      const at = now();
+      set((s) => ({
+        notes: replaceList(s.notes, doc.notes, at),
+        folders: replaceList(s.folders, doc.folders ?? [], at),
+        tags: replaceList(s.tags, doc.tags ?? [], at),
+        templates: replaceList(s.templates, doc.templates ?? [], at),
+        reminders: replaceList(s.reminders, doc.reminders ?? [], at),
+        inbox: replaceList(s.inbox, doc.inbox ?? [], at),
+        // colaboração ao vivo: um backup não reabre o que já foi encerrado
+        shares: mergeLists(s.shares, doc.shares ?? []).list,
+        rev: s.rev + 1,
+      }));
+    }
     else get().mergeRemote(doc);
   },
 
@@ -318,7 +341,7 @@ export function flushSave() {
 
 useData.subscribe((s, prev) => {
   if (!s.loaded) return;
-  if (s.notes !== prev.notes || s.folders !== prev.folders || s.tags !== prev.tags || s.templates !== prev.templates || s.reminders !== prev.reminders || s.inbox !== prev.inbox) {
+  if (s.notes !== prev.notes || s.folders !== prev.folders || s.tags !== prev.tags || s.templates !== prev.templates || s.reminders !== prev.reminders || s.inbox !== prev.inbox || s.shares !== prev.shares) {
     if (dataTimer) clearTimeout(dataTimer);
     dataTimer = setTimeout(persistData, 400);
   }

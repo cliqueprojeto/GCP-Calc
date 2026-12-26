@@ -48,9 +48,9 @@ import { resetMicPosition } from './VoiceFab';
 import { downloadPrecise, preciseReady, preciseSupported, removePrecise } from '../lib/whisper';
 import { DriveGuide, parseGoogleClientJson } from './DriveGuide';
 import { CollabSettings } from './Collab';
-import { RELEASES_URL, REPO, canAutoInstall, downloadAndInstall } from '../lib/updater';
-import { runUpdateCheck, useUpdateStore } from './UpdateBanner';
-import { connect, disconnect, backupNow, listBackups, restoreBackup, syncNow, verifyPassphraseAgainstCloud, hasBuiltInClient, clientConfig, type CloudFile } from '../cloud/cloud';
+import { RELEASES_URL, REPO, canAutoInstall } from '../lib/updater';
+import { installUpdate, runUpdateCheck, useUpdateStore } from './UpdateBanner';
+import { account, connect, disconnect, backupNow, listBackups, restoreBackup, syncNow, verifyPassphraseAgainstCloud, hasBuiltInClient, hasCloudData, cancelConnect, clientConfig, type CloudFile } from '../cloud/cloud';
 import { useSync, SYNC_DELAYS, syncSoon } from '../cloud/autosync';
 import { seal, open as openSealed, type Sealed } from '../cloud/crypto';
 import type { AiProvider, DataDoc, UpdateFrequency } from '../lib/types';
@@ -707,6 +707,17 @@ function AiSettings() {
 
 const FILE_FORMAT = 'gcp-calc-backup';
 
+function GoogleG() {
+  return (
+    <svg viewBox="0 0 48 48" width="16" height="16" aria-hidden>
+      <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z" />
+      <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z" />
+      <path fill="#FBBC05" d="M10.53 28.59A14.5 14.5 0 0 1 9.77 24c0-1.6.27-3.14.76-4.59l-7.98-6.19A23.94 23.94 0 0 0 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z" />
+      <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z" />
+    </svg>
+  );
+}
+
 function BackupSettings() {
   const t = useT();
   const lang = useLang();
@@ -720,6 +731,7 @@ function BackupSettings() {
   const [dataDir, setDataDir] = useState('');
   const [advanced, setAdvanced] = useState(false);
   const [guide, setGuide] = useState(false);
+  const [ownClient, setOwnClient] = useState(false);
   const importClientJson = async () => {
     const f = await pickTextFile([{ name: 'JSON', extensions: ['json'] }]).catch(() => null);
     if (!f) return;
@@ -739,7 +751,8 @@ function BackupSettings() {
       if (ok) toast(ok, 'ok');
     } catch (e) {
       const m = String((e as Error)?.message || e);
-      toast(m === 'missing-client-id' ? t('cloud.missingClient') : m === 'desktop-only' ? t('cloud.appOnly') : m.includes('wrong-passphrase') ? t('cloud.wrongPass') : m, 'error');
+      if (m === 'cancelled') return;
+      toast(m === 'no-passphrase' ? t('cloud.needPass') : m === 'timeout' ? t('cloud.timeout') : m === 'missing-client-id' ? t('cloud.missingClient') : m === 'desktop-only' ? t('cloud.appOnly') : m.includes('wrong-passphrase') ? t('cloud.wrongPass') : m, 'error');
     } finally {
       setBusy(null);
     }
@@ -791,18 +804,45 @@ function BackupSettings() {
             throw e;
           }
         }, t('cloud.synced'));
-  const savePass = async () => {
-    if (pass.length < 8) return toast(t('cloud.passShort'), 'error');
+  const savePass = async (value = pass) => {
+    if (value.length < 8) return toast(t('cloud.passShort'), 'error');
     await run('pass', async () => {
-      if (acc) {
-        const r = await verifyPassphraseAgainstCloud(pass);
+      if (account()) {
+        const r = await verifyPassphraseAgainstCloud(value);
         if (r === 'wrong') throw new Error('wrong-passphrase');
       }
-      setSettings((s) => ({ cloud: { ...s.cloud, passphrase: pass } }));
+      setSettings((s) => ({ cloud: { ...s.cloud, passphrase: value } }));
       setPass('');
       syncSoon();
     }, t('cloud.passSaved'));
   };
+
+  const restoreCloud = (id: string) =>
+    run('restore', async () => {
+      try {
+        await restoreBackup(id);
+      } catch (e) {
+        if (!String((e as Error)?.message).includes('wrong-passphrase')) throw e;
+        // backup feito antes de trocar a frase-senha
+        const old = await askText({ title: t('cloud.restore'), message: t('cloud.restoreOldPass'), password: true });
+        if (!old) return;
+        await restoreBackup(id, old);
+      }
+      toast(t('cloud.restored'), 'ok');
+      void syncSoon();
+      setFiles(await listBackups());
+    });
+
+  /** Login do Google no navegador e, na sequência, a frase-senha: criar (primeiro aparelho) ou repetir a mesma. */
+  const connectGoogle = () =>
+    run('connect', async () => {
+      await connect();
+      toast(t('cloud.connected'), 'ok');
+      if (useData.getState().settings.cloud.passphrase) return void syncSoon();
+      const existing = await hasCloudData();
+      const v = await askText({ title: t('cloud.passphrase'), message: t(existing ? 'cloud.passExisting' : 'cloud.passCreate'), password: true, placeholder: t('cloud.passPlaceholder') });
+      if (v) await savePass(v);
+    });
 
   return (
     <>
@@ -852,13 +892,16 @@ function BackupSettings() {
                 </button>
               </>
             ) : (
-              <button className="btn sm primary grad" disabled={!!busy || !isTauri} onClick={() => run('connect', async () => {
-                await connect();
-                // logo depois de conectar: sem frase-senha ainda, pede já
-                if (!useData.getState().settings.cloud.passphrase) setTimeout(askPass, 400);
-              }, t('cloud.connected'))}>
-                {busy === 'connect' ? <Loader2 size={14} className="spin" /> : <CloudUpload size={14} />} {t('cloud.connect')}
-              </button>
+              <>
+                {busy === 'connect' && (
+                  <button className="btn sm" onClick={cancelConnect}>
+                    {t('common.cancel')}
+                  </button>
+                )}
+                <button className="btn google" disabled={!!busy || !isTauri} onClick={connectGoogle}>
+                  {busy === 'connect' ? <Loader2 size={16} className="spin" /> : <GoogleG />} {t(busy === 'connect' ? 'cloud.waiting' : 'cloud.connectGoogle')}
+                </button>
+              </>
             )}
           </div>
         </div>
@@ -872,56 +915,66 @@ function BackupSettings() {
             </button>
           </div>
         )}
-        <div className="sub-card drive-setup">
-          <div className="row-between">
-            <b>{t('cloud.setupTitle')}</b>
-            {clientConfig().clientId ? (
-              <span className="pill ok">
-                <Check size={12} /> {cloud.googleClientId ? t('cloud.ownReady') : t('cloud.builtInReady')}
-              </span>
-            ) : (
-              <span className="pill warn">{t('cloud.needClient')}</span>
+        {hasBuiltInClient() && !cloud.googleClientId && !ownClient ? (
+          <button className="link own-client" onClick={() => setOwnClient(true)}>
+            {t('cloud.useOwn')}
+          </button>
+        ) : (
+          <div className="sub-card drive-setup">
+            <div className="row-between">
+              <b>{t('cloud.setupTitle')}</b>
+              {clientConfig().clientId ? (
+                <span className="pill ok">
+                  <Check size={12} /> {cloud.googleClientId ? t('cloud.ownReady') : t('cloud.builtInReady')}
+                </span>
+              ) : (
+                <span className="pill warn">{t('cloud.needClient')}</span>
+              )}
+            </div>
+            <p className="field-hint">{hasBuiltInClient() ? t('cloud.builtIn') : t('cloud.ownClient')}</p>
+            <div className="btn-row">
+              <button className="btn sm primary grad" onClick={() => setGuide(true)}>
+                <BookOpen size={14} /> {t('cloud.guideBtn')}
+              </button>
+              <button className="btn sm" onClick={importClientJson}>
+                <FileJson size={14} /> {t('cloud.importJson')}
+              </button>
+              <button className="btn sm" onClick={() => setAdvanced((a) => !a)}>
+                <KeyRound size={14} /> {t('cloud.typeManually')}
+              </button>
+            </div>
+            {cloud.googleClientId && (
+              <small className="muted mono">
+                {cloud.googleClientId.slice(0, 18)}…{cloud.googleClientId.slice(-28)}
+                {' · '}
+                <button className="link" onClick={() => {
+                // o login atual pertence ao cliente removido: sai dele para entrar pelo do app
+                disconnect();
+                setSettings((s) => ({ cloud: { ...s.cloud, googleClientId: '', googleClientSecret: '' } }));
+              }}>
+                  {t('cloud.clearClient')}
+                </button>
+              </small>
+            )}
+            {advanced && (
+              <div className="grid1">
+                <Field label="Google OAuth Client ID">
+                  <input className="input mono" value={cloud.googleClientId ?? ''} onChange={(e) => setSettings((s) => ({ cloud: { ...s.cloud, googleClientId: e.target.value.trim() } }))} placeholder="xxxx.apps.googleusercontent.com" />
+                </Field>
+                <Field label="Client secret">
+                  <input className="input mono" type="password" value={cloud.googleClientSecret ?? ''} onChange={(e) => setSettings((s) => ({ cloud: { ...s.cloud, googleClientSecret: e.target.value.trim() } }))} />
+                </Field>
+              </div>
             )}
           </div>
-          <p className="field-hint">{hasBuiltInClient() ? t('cloud.builtIn') : t('cloud.ownClient')}</p>
-          <div className="btn-row">
-            <button className="btn sm primary grad" onClick={() => setGuide(true)}>
-              <BookOpen size={14} /> {t('cloud.guideBtn')}
-            </button>
-            <button className="btn sm" onClick={importClientJson}>
-              <FileJson size={14} /> {t('cloud.importJson')}
-            </button>
-            <button className="btn sm" onClick={() => setAdvanced((a) => !a)}>
-              <KeyRound size={14} /> {t('cloud.typeManually')}
-            </button>
-          </div>
-          {cloud.googleClientId && (
-            <small className="muted mono">
-              {cloud.googleClientId.slice(0, 18)}…{cloud.googleClientId.slice(-28)}
-              {' · '}
-              <button className="link" onClick={() => setSettings((s) => ({ cloud: { ...s.cloud, googleClientId: '', googleClientSecret: '' } }))}>
-                {t('cloud.clearClient')}
-              </button>
-            </small>
-          )}
-          {advanced && (
-            <div className="grid1">
-              <Field label="Google OAuth Client ID">
-                <input className="input mono" value={cloud.googleClientId ?? ''} onChange={(e) => setSettings((s) => ({ cloud: { ...s.cloud, googleClientId: e.target.value.trim() } }))} placeholder="xxxx.apps.googleusercontent.com" />
-              </Field>
-              <Field label="Client secret">
-                <input className="input mono" type="password" value={cloud.googleClientSecret ?? ''} onChange={(e) => setSettings((s) => ({ cloud: { ...s.cloud, googleClientSecret: e.target.value.trim() } }))} />
-              </Field>
-            </div>
-          )}
-        </div>
+        )}
         <DriveGuide open={guide} onClose={() => setGuide(false)} onImport={() => void importClientJson()} githubUrl={`https://github.com/${REPO}/blob/main/docs/CLOUD-SETUP.md`} />
 
         <div className="sub-card">
           <Field label={<><KeyRound size={13} /> {t('cloud.passphrase')}</>} hint={cloud.passphrase ? t('cloud.passSet') : t('cloud.passHint')}>
             <div className="input-group">
               <input ref={passRef} className={`input ${acc && !cloud.passphrase ? 'need' : ''}`} type="password" value={pass} placeholder={cloud.passphrase ? '••••••••' : t('cloud.passPlaceholder')} onChange={(e) => setPass(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && void savePass()} />
-              <button className="btn sm" onClick={savePass} disabled={!pass || busy === 'pass'}>
+              <button className="btn sm" onClick={() => savePass()} disabled={!pass || busy === 'pass'}>
                 {busy === 'pass' ? <Loader2 size={14} className="spin" /> : <Check size={14} />} {t('common.save')}
               </button>
             </div>
@@ -970,7 +1023,7 @@ function BackupSettings() {
               <div key={f.id} className="backup-row">
                 <span>{f.name}</span>
                 <small>{new Date(f.modified).toLocaleString(LOCALES[lang])}</small>
-                <button className="btn sm" onClick={async () => (await askConfirm({ message: t('cloud.restoreConfirm'), ok: t('cloud.restoreBtn') })) && run('restore', () => restoreBackup(f.id), t('cloud.restored'))}>
+                <button className="btn sm" onClick={async () => (await askConfirm({ message: t('cloud.restoreConfirm'), ok: t('cloud.restoreBtn') })) && void restoreCloud(f.id)}>
                   <RotateCcw size={14} /> {t('cloud.restoreBtn')}
                 </button>
               </div>
@@ -990,20 +1043,7 @@ function UpdateSettings() {
   const lang = useLang();
   const { settings, setSettings } = useData();
   const upd = useUpdateStore();
-  const [progress, setProgress] = useState<number | null>(null);
-  const install = async () => {
-    if (!upd.release) return;
-    setProgress(0);
-    try {
-      const r = await downloadAndInstall(upd.release, (r, total) => setProgress(total ? r / total : 0));
-      if (r === 'permission') toast(t('upd.allowInstall'));
-      else if (r === 'installing') toast(t('upd.installing'), 'ok');
-    } catch (e) {
-      toast(String((e as Error)?.message || e), 'error');
-    } finally {
-      setProgress(null);
-    }
-  };
+  const { progress } = upd;
   const freq: { value: UpdateFrequency; label: string }[] = [
     { value: 'startup', label: t('upd.startup') },
     { value: 'daily', label: t('upd.daily') },
@@ -1039,7 +1079,7 @@ function UpdateSettings() {
           )}
           <div className="btn-row">
             {upd.release.asset ? (
-              <button className="btn primary grad" onClick={install} disabled={progress !== null}>
+              <button className="btn primary grad" onClick={() => void installUpdate()} disabled={progress !== null}>
                 <Download size={15} /> {canAutoInstall(upd.release) ? t('upd.install') : t('upd.download')}
               </button>
             ) : (

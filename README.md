@@ -17,7 +17,7 @@ Livre · Gratuito · Sem anúncios · Linux, Windows, macOS, Android, iPhone/iPa
 
 🇧🇷 Português · [🇺🇸 English](#-english) · [🇪🇸 Español](#-español)
 
-**Novo na 1.13:** ↩️ desfazer e refazer no editor · 📸 fotografe uma expressão ou função e ela é resolvida na nota · 📎 o Assistente lê PDFs, planilhas e fotos e manda o conteúdo organizado para as notas · 🔄 no Android, a atualização é baixada e instalada pelo próprio app, por cima, sem desinstalar
+**Novo na 1.14:** ☁️ **Entrar com o Google** em um clique, sem arquivo JSON · 🍎 no Mac (Intel e Apple Silicon), microfone e notificações são pedidos pelo próprio sistema e continuam valendo depois das atualizações · 🔄 aviso de versão nova com **Atualizar agora**, e no macOS o app se atualiza e reabre sozinho
 
 <img src="docs/screenshots/01-inicio.png" width="900" alt="Tela inicial do GCP-Calc" />
 
@@ -61,15 +61,15 @@ As notas ficam no seu aparelho. Cotações, backup na nuvem, atualizações e IA
 | 🎓 | **Tutor de programação com IA** | No playground: **Explicar** o código linha a linha na sua língua, **Corrigir** erros com explicação, criar **Desafios** no seu nível e **Verificar** a solução (compara a saída e dá retorno) |
 | 🔐 | **Senha, recuperação e digital** | Senha para abrir o app (guardada só como hash PBKDF2), **código de recuperação** para salvar ao criar, opção de pedir ou não a senha, bloqueio automático depois de alguns minutos fora do app e **desbloqueio com a digital** do celular |
 | 🧠 | **Entende receitas e despesas** | Vocabulário em PT/EN/ES com singular, plural e verbos: despesas = gastos, compras, dispêndios, débitos, pagamentos, custos, contas, boletos…; receitas = ganhos, recebimentos, vendas, lucro, faturamento, salário, honorários, prestação de serviços, cachê… · vale para as seções `#`, o Organizar, a voz e a IA · **o ditado entra na seção que já existe** (ex.: “comprei pão…” vai para a última linha de `#Gastos`, antes do total) |
-| 🛡️ | **Permissões no primeiro uso** | Ao abrir pela primeira vez, o app explica e pede de uma vez **microfone e notificações**; a escolha fica salva e pode ser revista em *Configurações › Permissões* |
+| 🛡️ | **Permissões no primeiro uso** | Ao abrir pela primeira vez, o app explica e pede **microfone e notificações**; a escolha fica salva e pode ser revista em *Configurações › Permissões* · no Mac, a tela mostra a situação real do sistema, com **Permitir** ou **Abrir Ajustes** direto no lugar certo |
 | 📅 | **Datas** | `hoje + 30 dias` · `25/12/2026 − hoje` · semanas, meses e anos no calendário |
 | 🗂️ | **Notas organizadas** | Nome, cor e ícone (banco com toda a biblioteca **Lucide**, 1.500+ ícones com busca, e emojis) · pastas · fixar · lixeira por 30 dias · busca rápida `Ctrl+K` · modelos prontos |
 | 📊 | **Elementos gráficos no bloco** | Gráficos de colunas, barras, pizza, rosca e linha gerados dos próprios cálculos · metas com barra de progresso · painel de cotações · destaques coloridos · imagens · adesivos · títulos e divisores |
 | 🪄 | **Assistente passo a passo** | Não é um chat paralelo: aparece dentro da nota com botões contextuais e dinâmicos que vão perguntando (escolhas, número, texto) até gerar as linhas do cálculo, com prévia dos resultados antes de inserir |
 | 🎨 | **Temas e cores da sintaxe** | Premium escuros e claros · paletas de editores de código no estilo Omarchy · clássicos · seguir o sistema · tema personalizado · cores de números, unidades, moedas, operadores, variáveis, funções, comentários, títulos, rótulos, datas, tags e resultados **configuráveis por tema** |
 | 📤 | **Exportação premium** | **PNG** e **PDF iguais à tela** (foto exata da nota, sem barras e menus) · **PDF** com texto selecionável no visual do tema, fontes embutidas e sintaxe colorida · **Word (.docx)** e **PowerPoint (.pptx)** editáveis no mesmo estilo da tela, com tabelas e — no PowerPoint — gráficos nativos com as cores do tema · **Excel (.xlsx)** organizado: seções, descrições, valores com formato de moeda/%/data, totais como `SUM`/`AVERAGE`, variáveis como nomes definidos e expressões convertidas em fórmulas vivas · Excel com todas as notas e aba de resumo · todos os elementos gráficos (gráficos, metas, destaques, cotações, imagens e adesivos) |
-| ☁️ | **Backup e sincronização** | Configuração guiada dentro do app e **importação do JSON do Google** · Google Drive criptografado de ponta a ponta (AES-256-GCM) · sincronização automática entre aparelhos · backups datados com rotação · arquivo `.gcpcalc` com senha opcional |
-| 🔄 | **Atualizações automáticas** | Direto das Releases do GitHub, com conferência de SHA-256 · instala **por cima da versão atual, sem desinstalar e sem perder dados** (Windows, macOS, Linux e Android) · na web e no iPhone/iPad (app da web) a versão nova chega sozinha |
+| ☁️ | **Backup e sincronização** | **Entrar com o Google** em um clique · Google Drive criptografado de ponta a ponta (AES-256-GCM) · sincronização automática entre aparelhos · backups datados com rotação · arquivo `.gcpcalc` com senha opcional |
+| 🔄 | **Atualizações automáticas** | Direto das Releases do GitHub, com conferência de SHA-256 · **notificação e botão Atualizar agora** quando sai uma versão · instala **por cima da versão atual, sem desinstalar e sem perder dados** (Windows, macOS, Linux e Android) · na web e no iPhone/iPad (app da web) a versão nova chega sozinha |
 
 ### Assistentes guiados (funcionam offline)
 
@@ -108,10 +108,13 @@ Novas versões chegam direto das [Releases do GitHub](https://github.com/cliquep
 
 Também dá para **verificar agora** e abrir a **página de versões**. Quando há novidade, o aplicativo mostra as notas da versão, baixa o pacote certo para o seu sistema (`.exe`, `.dmg`, `.deb`, `.rpm`, `.pkg.tar.zst` ou `.apk`), confere o SHA-256 e instala **por cima da versão atual** — não é preciso desinstalar, e notas e configurações ficam.
 
+- **macOS:** a partir da 1.14 o app baixa, troca a versão e reabre sozinho. Quem está na 1.13.1 ou anterior arrasta o app para **Aplicativos** mais uma vez, confirmando a substituição.
 - **Android:** a partir da 1.13 o próprio app baixa o APK e abre o instalador do Android; na primeira vez, o sistema pede para permitir que o GCP-Calc instale as próprias atualizações. Todas as versões são assinadas com a mesma chave, por isso sempre instalam por cima (quem está na 1.12 atualiza mais uma vez pelo navegador, tocando em **Baixar**).
 - **iPhone/iPad e web:** o app da web (<https://cliqueprojeto.github.io/GCP-Calc/>) se atualiza sozinho ao abrir. O `.ipa` instalado por sideload é atualizado instalando o novo `.ipa` por cima, pela mesma ferramenta.
 
 ### Google Drive
+
+Em **Configurações → Backup e sincronização**, clique em **Entrar com o Google**, escolha a conta e defina a frase-senha. Na tela do Google aparece o nome **GCP-Neuro Notas**, cujo cadastro é compartilhado entre os aplicativos.
 
 Backup e sincronização na pasta oculta do aplicativo no Google Drive (escopo `drive.appdata`): o app não enxerga seus outros arquivos. Tudo é cifrado com AES-256-GCM antes de sair do aparelho, com chave derivada (PBKDF2-SHA256) da frase-senha que você escolhe — o Google só recebe dados ilegíveis. Detalhes em [docs/CLOUD-SETUP.md](docs/CLOUD-SETUP.md).
 

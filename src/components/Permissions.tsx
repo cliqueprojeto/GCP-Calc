@@ -1,11 +1,12 @@
 /** Primeiro uso: pede de uma vez as permissões (microfone e notificações) e guarda a escolha. */
 import { useEffect, useState } from 'react';
-import { Bell, Camera, Check, Mic, ShieldCheck, X } from 'lucide-react';
+import { Bell, Camera, Check, Mic, Settings2, ShieldCheck, X } from 'lucide-react';
 import { Modal } from './ui';
 import { useData } from '../store/data';
-import { micState, nativeAllGranted, notifyState, requestAll, requestMic, requestNotify, type PermState } from '../lib/permissions';
+import { canOpenPermSettings, micState, nativeAllGranted, notifyState, openPermSettings, requestAll, requestMic, requestNotify, type PermKind, type PermState } from '../lib/permissions';
 import { flushSave } from '../store/data';
 import { useT } from '../i18n';
+import { toast } from '../store/ui';
 
 function StateTag({ s }: { s?: PermState }) {
   const t = useT();
@@ -51,13 +52,15 @@ export function PermissionsFirstRun() {
             <small>{t('perm.micWhy')}</small>
           </div>
         </div>
-        <div className="perm-item">
-          <Camera size={18} />
-          <div>
-            <b>{t('perm.camera')}</b>
-            <small>{t('perm.cameraWhy')}</small>
+        {!canOpenPermSettings && (
+          <div className="perm-item">
+            <Camera size={18} />
+            <div>
+              <b>{t('perm.camera')}</b>
+              <small>{t('perm.cameraWhy')}</small>
+            </div>
           </div>
-        </div>
+        )}
         <div className="perm-item">
           <Bell size={18} />
           <div>
@@ -91,7 +94,33 @@ export function PermissionsFirstRun() {
   );
 }
 
-/** Seção das Configurações: situação de cada permissão e botão para pedir de novo. */
+/** Botão de cada permissão: pede, abre os Ajustes (se já foi negada) ou some quando está liberada. */
+function PermButton({ kind, state, onAsk }: { kind: PermKind; state?: PermState; onAsk(): Promise<void> }) {
+  const t = useT();
+  const [busy, setBusy] = useState(false);
+  if (!state || (canOpenPermSettings && state === 'unsupported')) return null;
+  // no Mac o sistema pergunta uma vez só: depois disso, o caminho é a tela certa dos Ajustes
+  if (canOpenPermSettings && state !== 'prompt')
+    return (
+      <button className={`btn small ${state === 'denied' ? 'primary' : ''}`} onClick={() => void openPermSettings(kind)}>
+        <Settings2 size={13} /> {t('perm.openSettings')}
+      </button>
+    );
+  return (
+    <button
+      className={`btn small ${state === 'prompt' ? 'primary' : ''}`}
+      disabled={busy}
+      onClick={async () => {
+        setBusy(true);
+        await onAsk().finally(() => setBusy(false));
+      }}
+    >
+      {t(state === 'prompt' ? 'perm.allow' : 'perm.ask')}
+    </button>
+  );
+}
+
+/** Seção das Configurações: situação de cada permissão, atualizada sozinha enquanto a tela está aberta. */
 export function PermissionsSettings() {
   const t = useT();
   const setSettings = useData((s) => s.setSettings);
@@ -99,8 +128,18 @@ export function PermissionsSettings() {
   const [mic, setMic] = useState<PermState>();
   const [notify, setNotify] = useState<PermState>();
   useEffect(() => {
-    void micState().then(setMic);
-    void notifyState().then(setNotify);
+    const read = () => {
+      void micState().then(setMic);
+      void notifyState().then(setNotify);
+    };
+    read();
+    // quem volta dos Ajustes do Sistema vê a mudança na hora
+    window.addEventListener('focus', read);
+    const id = canOpenPermSettings ? setInterval(read, 1500) : undefined;
+    return () => {
+      window.removeEventListener('focus', read);
+      clearInterval(id);
+    };
   }, []);
   const update = (p: { mic?: PermState; notify?: PermState }) => setSettings({ permissions: { asked: true, ...perms, ...p, at: Date.now() } });
   return (
@@ -112,9 +151,7 @@ export function PermissionsSettings() {
           <small>{t('perm.micWhy')}</small>
         </div>
         <StateTag s={mic} />
-        <button className="btn small" onClick={async () => { const s = await requestMic(); setMic(s); update({ mic: s }); }}>
-          {t('perm.ask')}
-        </button>
+        <PermButton kind="mic" state={mic} onAsk={async () => { const s = await requestMic(); setMic(s); update({ mic: s }); }} />
       </div>
       {(window as unknown as { GcpNative?: { permission?(n: string): string } }).GcpNative?.permission && (
         <div className="perm-row">
@@ -136,11 +173,9 @@ export function PermissionsSettings() {
           <small>{t('perm.notifyWhy')}</small>
         </div>
         <StateTag s={notify} />
-        <button className="btn small" onClick={async () => { const s = await requestNotify(); setNotify(s); update({ notify: s }); }}>
-          {t('perm.ask')}
-        </button>
+        <PermButton kind="notify" state={notify} onAsk={async () => { const s = await requestNotify(); setNotify(s); update({ notify: s }); if (canOpenPermSettings && s === 'prompt') toast(t('perm.moveToApps'), 'error'); }} />
       </div>
-      <p className="muted small">{t('perm.deniedHelp')}</p>
+      <p className="muted small">{t(canOpenPermSettings ? 'perm.macHelp' : 'perm.deniedHelp')}</p>
     </div>
   );
 }

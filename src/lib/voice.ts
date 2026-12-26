@@ -3,6 +3,7 @@
  * reconhecimento de fala, transcrição pela IA configurada (OpenAI, Groq, Mistral ou Gemini)
  * e conversão do que foi dito em linhas de cálculo.
  */
+import { ensureMic } from './permissions';
 import type { AiProvider, Lang } from './types';
 import { base, json } from '../ai/providers';
 import { netFetch } from './platform';
@@ -88,6 +89,7 @@ export class Recorder {
   ) {}
 
   async start() {
+    if (!(await ensureMic())) throw new Error('mic-denied');
     this.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
     const mime = pickMime();
     this.rec = new MediaRecorder(this.stream, mime ? { mimeType: mime, audioBitsPerSecond: 32000 } : undefined);

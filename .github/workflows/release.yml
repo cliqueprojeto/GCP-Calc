@@ -30,6 +30,10 @@ jobs:
       skip: ${{ steps.r.outputs.skip }}
     steps:
       - uses: actions/checkout@v4
+      - name: Conferir o login do Google
+        run: |
+          # sem estes segredos o app sairia pedindo o JSON de novo
+          test -n "$VITE_GOOGLE_CLIENT_ID" && test -n "$VITE_GOOGLE_CLIENT_SECRET" || { echo "::error::Faltam os segredos GOOGLE_CLIENT_ID e GOOGLE_CLIENT_SECRET (docs/CLOUD-SETUP.md)."; exit 1; }
       - name: Rascunho da release
         id: r
         env:
@@ -59,8 +63,8 @@ jobs:
         include:
           - { id: linux, runner: ubuntu-22.04, target: x86_64-unknown-linux-gnu, bundles: 'deb,rpm' }
           - { id: windows, runner: windows-2022, target: x86_64-pc-windows-msvc, bundles: nsis }
-          - { id: macos-arm64, runner: macos-15-intel, target: aarch64-apple-darwin, bundles: dmg }
-          - { id: macos-x86_64, runner: macos-15-intel, target: x86_64-apple-darwin, bundles: dmg }
+          - { id: macos-arm64, runner: macos-15-intel, target: aarch64-apple-darwin, bundles: app }
+          - { id: macos-x86_64, runner: macos-15-intel, target: x86_64-apple-darwin, bundles: app }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
     defaults:
@@ -112,9 +116,9 @@ jobs:
             windows)
               cp "$(ls $B/nsis/*-setup.exe | head -1)" "out/GCP-Calc-${VERSION}-Windows-x64-Setup.exe" ;;
             macos-arm64)
-              cp "$(ls $B/dmg/*.dmg | head -1)" "out/GCP-Calc-${VERSION}-macOS-arm64.dmg" ;;
+              packaging/macos/dmg.sh "$B/macos/GCP-Calc.app" "out/GCP-Calc-${VERSION}-macOS-arm64.dmg" ;;
             macos-x86_64)
-              cp "$(ls $B/dmg/*.dmg | head -1)" "out/GCP-Calc-${VERSION}-macOS-x86_64.dmg" ;;
+              packaging/macos/dmg.sh "$B/macos/GCP-Calc.app" "out/GCP-Calc-${VERSION}-macOS-x86_64.dmg" ;;
           esac
           cd out
           for f in *; do

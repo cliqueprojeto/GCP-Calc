@@ -1,6 +1,6 @@
 [package]
 name = "gcp-calc"
-version = "1.13.1"
+version = "1.14.0"
 description = "GCP-Calc"
 authors = ["Bruno Albertini | Gestão Cultural Pro"]
 license = "GPL-3.0-or-later"
@@ -41,3 +41,10 @@ webkit2gtk = { version = "2.0", features = ["v2_4"] }
 
 [target.'cfg(any(target_os = "android", target_os = "ios"))'.dependencies]
 tauri-plugin-biometric = "2"
+
+# macOS: permissões (microfone e notificações) pedidas e lidas direto do sistema
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+block2 = "0.6"
+objc2-foundation = "0.3"
+objc2-user-notifications = "0.3"

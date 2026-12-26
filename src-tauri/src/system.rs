@@ -92,11 +92,24 @@ pub fn platform_info(app: AppHandle) -> PlatformInfo {
         .unwrap_or_default();
     PlatformInfo {
         os: std::env::consts::OS.to_string(),
-        arch: std::env::consts::ARCH.to_string(),
+        arch: real_arch(),
         package: linux_package_kind(),
         version: app.package_info().version.to_string(),
         data_dir,
     }
+}
+
+/// Processador de verdade: num Mac M com a versão Intel (Rosetta), a atualização passa a ser a nativa.
+fn real_arch() -> String {
+    #[cfg(target_os = "macos")]
+    if std::process::Command::new("/usr/sbin/sysctl")
+        .args(["-n", "sysctl.proc_translated"])
+        .output()
+        .is_ok_and(|o| o.stdout.starts_with(b"1"))
+    {
+        return "aarch64".into();
+    }
+    std::env::consts::ARCH.to_string()
 }
 
 /// Descobre por qual gerenciador o app foi instalado (deb, rpm ou pacman).
@@ -186,11 +199,18 @@ pub fn oauth_start(state: tauri::State<OAuthState>) -> R<u16> {
 
 /// Consulta se o navegador já voltou ao redirect (o JS chama em intervalos).
 #[tauri::command]
-pub fn oauth_result(state: tauri::State<OAuthState>, port: u16) -> R<Option<String>> {
+pub fn oauth_result(app: AppHandle, state: tauri::State<OAuthState>, port: u16) -> R<Option<String>> {
     let mut m = state.0.lock().map_err(|e| e.to_string())?;
     let v = m.get(&port).cloned().flatten();
     if v.is_some() {
         m.remove(&port);
+        // login concluído no navegador: traz o app de volta para a frente
+        #[cfg(desktop)]
+        if let Some(w) = app.get_webview_window("main") {
+            let _ = w.set_focus();
+        }
+        #[cfg(mobile)]
+        let _ = &app;
     }
     Ok(v)
 }
@@ -267,7 +287,58 @@ pub async fn update_download(app: AppHandle, url: String, sha256_url: String, fi
 
 /// Instala o pacote baixado e encerra o aplicativo quando necessário.
 #[tauri::command]
-pub fn update_install(app: AppHandle, path: String, kind: String) -> R<()> {
+pub async fn update_install(app: AppHandle, path: String, kind: String) -> R<()> {
+    tauri::async_runtime::spawn_blocking(move || install(app, path, kind))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Copia o app novo de dentro do .dmg para o lado do atual, confere e só então troca os dois.
+/// $1 = .dmg · $2 = destino · $3 = identificador esperado
+#[cfg(target_os = "macos")]
+const MAC_SWAP: &str = r#"
+set -e
+MNT=$(mktemp -d /tmp/gcp-calc-dmg.XXXXXX)
+NEW="$(dirname "$2")/.gcp-calc-novo-$$.app"
+OLD="$(dirname "$2")/.gcp-calc-anterior-$$.app"
+trap 'hdiutil detach "$MNT" -quiet -force >/dev/null 2>&1 || true; rmdir "$MNT" 2>/dev/null || true; rm -rf "$NEW"' EXIT
+hdiutil attach "$1" -nobrowse -readonly -noautoopen -mountpoint "$MNT" -quiet
+SRC="$MNT/GCP-Calc.app"
+ID=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$SRC/Contents/Info.plist")
+[ "$ID" = "$3" ] || { echo "aplicativo inesperado: $ID" >&2; exit 3; }
+ditto "$SRC" "$NEW"
+codesign --verify --deep --strict "$NEW"
+if [ -e "$2" ]; then mv "$2" "$OLD"; fi
+mv "$NEW" "$2" || { [ -e "$OLD" ] && mv "$OLD" "$2"; exit 4; }
+rm -rf "$OLD"
+"#;
+
+/// Onde instalar: no lugar do app atual ou, se ele roda do .dmg ou de uma pasta temporária, em Aplicativos.
+#[cfg(target_os = "macos")]
+fn mac_target(exe: &std::path::Path) -> PathBuf {
+    let bundle = exe.ancestors().find(|p| p.extension().is_some_and(|e| e == "app"));
+    match bundle {
+        Some(b) if !b.starts_with("/Volumes") && !b.to_string_lossy().contains("/AppTranslocation/") => b.to_path_buf(),
+        _ => PathBuf::from("/Applications/GCP-Calc.app"),
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn mac_swap(dmg: &str, target: &std::path::Path, id: &str) -> R<()> {
+    let out = std::process::Command::new("/bin/sh")
+        .args(["-c", MAC_SWAP, "gcp-calc", dmg])
+        .arg(target)
+        .arg(id)
+        .output()
+        .map_err(|e| e.to_string())?;
+    if out.status.success() {
+        Ok(())
+    } else {
+        Err(String::from_utf8_lossy(&out.stderr).trim().to_string())
+    }
+}
+
+fn install(app: AppHandle, path: String, kind: String) -> R<()> {
     use std::process::Command;
     match std::env::consts::OS {
         "windows" => {
@@ -275,7 +346,24 @@ pub fn update_install(app: AppHandle, path: String, kind: String) -> R<()> {
             app.exit(0);
         }
         "macos" => {
-            Command::new("open").arg(&path).spawn().map_err(|e| e.to_string())?;
+            #[cfg(target_os = "macos")]
+            {
+                let target = mac_target(&std::env::current_exe().map_err(|e| e.to_string())?);
+                if let Err(e) = mac_swap(&path, &target, &app.config().identifier) {
+                    // sem permissão na pasta, por exemplo: abre o .dmg para arrastar
+                    eprintln!("atualização: {e}");
+                    Command::new("open").arg(&path).spawn().map_err(|e| e.to_string())?;
+                    return Err("manual-dmg".into());
+                }
+                // espera este processo fechar e abre a versão nova
+                Command::new("/bin/sh")
+                    .args(["-c", "while kill -0 \"$1\" 2>/dev/null; do sleep 0.2; done; open \"$2\"", "gcp-calc"])
+                    .arg(std::process::id().to_string())
+                    .arg(&target)
+                    .spawn()
+                    .map_err(|e| e.to_string())?;
+                app.exit(0);
+            }
         }
         _ => {
             let args: Vec<String> = match kind.as_str() {
@@ -307,4 +395,36 @@ pub fn update_install(app: AppHandle, path: String, kind: String) -> R<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn destino_da_atualizacao() {
+        let t = |p: &str| mac_target(std::path::Path::new(p)).to_string_lossy().to_string();
+        assert_eq!(t("/Users/a/Meus Apps/GCP-Calc.app/Contents/MacOS/gcp-calc"), "/Users/a/Meus Apps/GCP-Calc.app");
+        assert_eq!(t("/Volumes/GCP-Calc/GCP-Calc.app/Contents/MacOS/gcp-calc"), "/Applications/GCP-Calc.app");
+        assert_eq!(t("/private/var/folders/x/AppTranslocation/Y/d/GCP-Calc.app/Contents/MacOS/gcp-calc"), "/Applications/GCP-Calc.app");
+    }
+
+    /// Precisa de um .dmg gerado: GCP_TEST_DMG=/caminho/GCP-Calc.dmg cargo test -- --ignored
+    #[test]
+    #[ignore]
+    fn troca_o_app_pelo_do_dmg() {
+        let dmg = std::env::var("GCP_TEST_DMG").unwrap();
+        let dir = std::env::temp_dir().join(format!("gcp calc teste {}", std::process::id()));
+        let app = dir.join("GCP-Calc.app");
+        std::fs::create_dir_all(app.join("Contents")).unwrap();
+        std::fs::write(app.join("Contents/antigo"), "x").unwrap();
+        // identificador errado: não mexe no app instalado
+        assert!(mac_swap(&dmg, &app, "outro.app").is_err());
+        assert!(app.join("Contents/antigo").exists());
+        mac_swap(&dmg, &app, "br.com.gestaoculturalpro.calc").unwrap();
+        assert!(app.join("Contents/MacOS/gcp-calc").exists());
+        assert!(!app.join("Contents/antigo").exists());
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }

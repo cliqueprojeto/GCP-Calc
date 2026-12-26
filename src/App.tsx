@@ -20,7 +20,7 @@ import { SettingsView } from './components/Settings';
 import { Support } from './components/Support';
 import { CommandPalette, Home, Keypad, Templates, Trash } from './components/Pages';
 import { Toasts } from './components/ui';
-import { runUpdateCheck } from './components/UpdateBanner';
+import { startUpdateChecks, UpdateBanner } from './components/UpdateBanner';
 import { RemindersPage, amountText, payReminder } from './components/Reminders';
 import { PermissionsFirstRun } from './components/Permissions';
 import { LockScreen } from './components/Lock';
@@ -50,7 +50,7 @@ export function App() {
         history.replaceState(null, '', location.pathname + location.search);
       }
       setTimeout(() => autoBackupIfDue(), 20_000);
-      setTimeout(() => runUpdateCheck(), 4_000);
+      startUpdateChecks();
       // lembretes: avisos na central, notificações do sistema e agendamento no Android
       startReminderLoop((r) => {
         const ctx = currentContext();
@@ -201,6 +201,7 @@ export function App() {
         <JoinHost />
       </main>
       <Support />
+      <UpdateBanner />
       <PermissionsFirstRun />
       <LockScreen />
       <CommandPalette />

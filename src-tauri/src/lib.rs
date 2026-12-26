@@ -1,4 +1,5 @@
 mod code;
+mod perms;
 mod system;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -20,6 +21,7 @@ pub fn run() {
 
         .manage(system::OAuthState::default())
         .setup(|app| {
+            perms::setup();
             // digital/biometria do celular para desbloquear o app (Android/iOS)
             #[cfg(mobile)]
             app.handle().plugin(tauri_plugin_biometric::init())?;
@@ -61,6 +63,10 @@ pub fn run() {
             system::update_download,
             system::update_install,
             code::code_run,
+            perms::perm_state,
+            perms::perm_request,
+            perms::perm_open_settings,
+            perms::notify_show,
         ])
         .run(tauri::generate_context!())
         .expect("erro ao iniciar o GCP-Calc");

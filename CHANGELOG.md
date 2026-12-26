@@ -1,5 +1,30 @@
 # Changelog
 
+## 1.14.0 — permissões do Mac, login com o Google em um clique e atualização automática no macOS
+
+### 🍎 Permissões no Mac (Intel e Apple Silicon)
+- **O pedido do microfone agora aparece.** Nas versões anteriores faltava uma autorização na assinatura do app, e o macOS negava o microfone sem nem perguntar.
+- *Configurações → Permissões* mostra a situação **real** do sistema e se atualiza sozinha. O botão muda conforme o caso: **Permitir** (o macOS ainda não perguntou) ou **Abrir Ajustes**, que cai direto na tela certa.
+- Ao gravar uma nota de voz sem a permissão, o app já faz o pedido na hora.
+- **Notificações nativas:** o app pede a permissão ao macOS e mostra os avisos mesmo quando está em primeiro plano. Antes a tela dizia “Permitido” sem conferir.
+- As permissões passam a **valer depois de cada atualização**.
+
+### ☁️ Entrar com o Google, sem arquivo JSON
+- Um botão só: **Entrar com o Google**. O navegador abre, você escolhe a conta e o app volta para a frente já conectado, no Windows, macOS, Linux e Android.
+- Em seguida o app pede a frase-senha da criptografia: para **criar** uma no primeiro aparelho ou **repetir a mesma** quando a conta já tem dados do GCP-Calc.
+- O login usa o cadastro Google do GCP-Neuro Notas, por isso é esse nome que aparece na tela do Google. Cada app só mexe nos próprios arquivos.
+- O guia passo a passo e a importação do JSON saíram da tela principal. Quem usa o próprio cliente OAuth continua conectado e encontra tudo em *Opções avançadas*.
+
+### ♻️ Restauração completa da nuvem
+- **Corrigido:** ao restaurar um backup, a sincronização automática trazia de volta as versões mais novas e desfazia a restauração. Agora o backup escolhido vale para todos os aparelhos.
+- Antes de restaurar, o app guarda o estado atual num **backup novo**, para dar para voltar atrás. Notas criadas depois do backup vão para a **lixeira**.
+- Backups feitos com uma frase-senha antiga também podem ser restaurados: o app pede a frase da época.
+
+### 🔄 Atualizações com aviso e um clique
+- Quando sai uma versão nova, aparecem uma **notificação do sistema** e um aviso no app com **Atualizar agora**. A verificação também acontece com o app aberto, na frequência que você escolheu.
+- **macOS:** o app baixa, confere, troca a versão e **reabre sozinho**, sem arrastar nada. Num Mac Apple Silicon com a versão Intel instalada, a atualização já traz a versão nativa.
+- **Só desta vez, no Mac:** quem está na 1.13.1 ou anterior ainda verá a janela do `.dmg`. Arraste o GCP-Calc para **Aplicativos** e confirme a substituição; suas notas ficam.
+
 ## 1.13.1 — modelo offline preciso no computador e escolha automática do melhor modelo de IA
 
 ### 🎙️ Modelo offline preciso no app de computador
