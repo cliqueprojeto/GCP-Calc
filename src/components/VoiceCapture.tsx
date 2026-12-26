@@ -7,7 +7,7 @@ import { Check, ListTree, Loader2, Mic, Pause, RefreshCw, Square, Trash2, Lightb
 import { Modal, Toggle } from './ui';
 import { evaluateDocument, newDocState } from '../engine/evaluate';
 import { currencySymbol, formatValue, type EvalContext, type FormatOptions } from '../engine/value';
-import { audioProviders, blobToDataUrl, canLiveDictate, canRecord, MAX_RECORD_MS, Recorder, transcribe, type Recording } from '../lib/voice';
+import { audioProviders, blobToDataUrl, canLiveDictate, canRecord, itemNames, MAX_RECORD_MS, Recorder, toWav, transcribe, voicePrompt, type Recording } from '../lib/voice';
 import { dictationGoal, dictationItems } from '../lib/dictation';
 import { classifyTerm, type Kind } from '../engine/vocab';
 import type { KnownNames } from '../lib/voiceFormulas';
@@ -58,6 +58,7 @@ export function VoiceCapture({ ctx, fmt, noteContext, existing, known, blockText
   const keep = settings.keepAudio !== false;
   const providers = orderedProviders(settings.ai.providers, settings.ai.active);
   const audioAi = audioProviders(settings.ai.providers);
+  const useAi = !!audioAi.length && !settings.voiceOnDevice;
   const [offline, setOffline] = useState<boolean | null>(null);
   const [translate, setTranslate] = useState(false);
   const [model, setModel] = useState<'loading' | 'ready' | 'error' | null>(null);
@@ -112,18 +113,27 @@ export function VoiceCapture({ ctx, fmt, noteContext, existing, known, blockText
   const process = async (r: Recording) => {
     setPhase('work');
     setWorkStart(Date.now());
-    let text = translate ? '' : transcript || r.live;
-    // 1º Whisper embutido (offline); 2º IA configurada
+    let text = translate ? '' : transcript;
+    // 1º a IA configurada (mais precisa), com internet; 2º ditado ao vivo; 3º Whisper embutido.
+    // "Só neste aparelho" e a tradução para o inglês ficam com o Whisper embutido.
+    const prompt = voicePrompt(ctx.lang, [...itemNames(blockText || noteContext), ...(known?.vars ?? []), ...(known?.sections.map((s) => s.name) ?? [])]);
+    const askAi = () => {
+      // até 3 min vai o áudio sem compressão; acima disso, o arquivo gravado (menor)
+      const sound = r.pcm16k?.length && r.ms < 180_000 ? toWav(r.pcm16k) : r.blob;
+      return withTimeout(transcribe(settings.ai.providers, sound, ctx.lang, prompt), 25000 + r.ms / 4);
+    };
+    let aiErr = '';
     let offlineErr = '';
-    // no celular, com IA configurada, a IA vem primeiro (o modelo offline usa muita memória)
-    if (!text && !preloadOffline() && audioAi.length && online()) {
+    if (!text && useAi && !translate && online()) {
       setStatus(t('voice.transcribing'));
       try {
-        text = await withTimeout(transcribe(settings.ai.providers, r.blob, ctx.lang), 25000);
+        text = await askAi();
       } catch (e) {
+        aiErr = String((e as Error)?.message || e).slice(0, 140);
         console.warn('transcribe', e);
       }
     }
+    if (!text && !translate) text = r.live;
     if (!text && (await offlineAvailable())) {
       setStatus(offlineReady() ? t('voice.offlineWorking') : t('voice.offlineLoading'));
       try {
@@ -138,15 +148,8 @@ export function VoiceCapture({ ctx, fmt, noteContext, existing, known, blockText
         console.warn('whisper', e);
       }
     }
-    if (!text && audioAi.length && preloadOffline() && online()) {
-      setStatus(t('voice.transcribing'));
-      try {
-        text = await withTimeout(transcribe(settings.ai.providers, r.blob, ctx.lang), 25000);
-      } catch (e) {
-        toast(`${t('voice.transcribeFail')}: ${String((e as Error)?.message || e).slice(0, 140)}`, 'error');
-      }
-    }
-    if (!text && offlineErr && !audioAi.length) toast(t('voice.offlineFailed', { err: offlineErr }), 'error');
+    if (aiErr) toast(text ? t('voice.aiFellBack', { err: aiErr }) : `${t('voice.transcribeFail')}: ${aiErr}`, text ? 'info' : 'error');
+    else if (!text && offlineErr) toast(t('voice.offlineFailed', { err: offlineErr }), 'error');
     setTranscript(text);
     await toLines(text);
     setStatus('');
@@ -242,7 +245,7 @@ export function VoiceCapture({ ctx, fmt, noteContext, existing, known, blockText
           )}
           {offline && model === 'error' && <p className="muted small voice-model err">{t('voice.offlineFailed', { err: modelErr.slice(0, 120) })}</p>}
           <p className="muted small">
-            {offline ? t('voice.offlineOk') : canLiveDictate() ? t('voice.liveOk') : audioAi.length ? t('voice.aiOk', { name: audioAi[0].name }) : t('voice.noAi')}
+            {useAi && !translate ? t(offline ? 'voice.aiThenOffline' : 'voice.aiOk', { name: audioAi[0].name }) : offline ? t('voice.offlineOk') : canLiveDictate() ? t('voice.liveOk') : useAi ? t('voice.aiOk', { name: audioAi[0].name }) : t('voice.noAi')}
           </p>
           {offline && !audioAi.length && (
             // dica: o modelo offline sozinho é simples; com uma IA configurada fica bem mais preciso
@@ -256,6 +259,7 @@ export function VoiceCapture({ ctx, fmt, noteContext, existing, known, blockText
               </span>
             </div>
           )}
+          {(offline || settings.voiceOnDevice) && !!audioAi.length && <Toggle checked={!!settings.voiceOnDevice} onChange={(voiceOnDevice) => setSettings({ voiceOnDevice })} label={t('voice.onDevice')} />}
           {offline && ctx.lang !== 'en' && <Toggle checked={translate} onChange={setTranslate} label={t('voice.translate')} />}
           {!offline && !audioAi.length && !canLiveDictate() && (
             <button className="link" onClick={() => (useUi.getState().go({ kind: 'settings', section: 'ai' }), onClose())}>

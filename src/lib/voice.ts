@@ -46,7 +46,10 @@ export interface Recording {
   pcm16k?: Float32Array;
 }
 
-/** reamostragem linear para 16 kHz */
+/**
+ * Reamostragem para 16 kHz com filtro passa-baixas (sinc com janela de Blackman). Sem o filtro, os
+ * agudos acima de 8 kHz ("s", "f", "ch") dobram para dentro da faixa da voz e viram chiado.
+ */
 export function resampleTo16k(chunks: Float32Array[], rate: number): Float32Array {
   const total = chunks.reduce((n, c) => n + c.length, 0);
   const all = new Float32Array(total);
@@ -57,15 +60,74 @@ export function resampleTo16k(chunks: Float32Array[], rate: number): Float32Arra
   }
   if (rate === 16000) return all;
   const ratio = rate / 16000;
+  const cut = Math.min(1, 1 / ratio) * 0.94;
+  const half = Math.ceil(16 * Math.max(1, ratio));
+  // filtro pré-calculado em frações de amostra (44,1 kHz cai entre amostras)
+  const PH = 32;
+  const taps = 2 * half + 1;
+  const table = new Float32Array(PH * taps);
+  for (let p = 0; p < PH; p++) {
+    let sum = 0;
+    for (let k = 0; k < taps; k++) {
+      const n = k - half - p / PH;
+      const w = Math.abs(n) > half ? 0 : 0.42 + 0.5 * Math.cos((Math.PI * n) / half) + 0.08 * Math.cos((2 * Math.PI * n) / half);
+      sum += table[p * taps + k] = (n ? Math.sin(Math.PI * cut * n) / (Math.PI * n) : cut) * w;
+    }
+    for (let k = 0; k < taps; k++) table[p * taps + k] /= sum;
+  }
   const out = new Float32Array(Math.floor(total / ratio));
   for (let i = 0; i < out.length; i++) {
-    const x = i * ratio;
-    const a = Math.floor(x);
-    const f = x - a;
-    out[i] = all[a] * (1 - f) + (all[a + 1] ?? all[a]) * f;
+    const q = Math.round(i * ratio * PH);
+    const a = Math.floor(q / PH);
+    const row = (q % PH) * taps;
+    let v = 0;
+    for (let k = Math.max(0, half - a); k < taps && a + k - half < total; k++) v += all[a + k - half] * table[row + k];
+    out[i] = v;
   }
   return out;
 }
+
+/** PCM 16 kHz mono → WAV 16 bits (sem perda, e aceito por todos os provedores de transcrição) */
+export function toWav(pcm: Float32Array, rate = 16000): Blob {
+  const v = new DataView(new ArrayBuffer(44 + pcm.length * 2));
+  const str = (o: number, x: string) => [...x].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  str(0, 'RIFF');
+  v.setUint32(4, 36 + pcm.length * 2, true);
+  str(8, 'WAVEfmt ');
+  v.setUint32(16, 16, true);
+  v.setUint16(20, 1, true);
+  v.setUint16(22, 1, true);
+  v.setUint32(24, rate, true);
+  v.setUint32(28, rate * 2, true);
+  v.setUint16(32, 2, true);
+  v.setUint16(34, 16, true);
+  str(36, 'data');
+  v.setUint32(40, pcm.length * 2, true);
+  for (let i = 0; i < pcm.length; i++) v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, pcm[i])) * 32767, true);
+  return new Blob([v.buffer], { type: 'audio/wav' });
+}
+
+/**
+ * Contexto para a transcrição: o estilo do ditado (itens e valores) e os nomes que já existem na
+ * nota, para "coordenação" ou o nome de um fornecedor saírem escritos do mesmo jeito.
+ */
+export function voicePrompt(lang: Lang, names: string[]): string {
+  const style = {
+    pt: 'Orçamento em reais: aluguel R$ 1.200, luz R$ 95,40, cachê R$ 800. Hashtag Despesas, categoria Receitas, previsto e realizado.',
+    en: 'Budget: rent $1,200, electricity $95.40, fee $800. Hashtag Expenses, category Income, planned and actual.',
+    es: 'Presupuesto: alquiler 1.200, luz 95,40, honorarios 800. Hashtag Gastos, categoría Ingresos, previsto y realizado.',
+  }[lang];
+  let list = '';
+  for (const n of new Set(names.map((x) => x.replace(/[#_\s]+/g, ' ').trim()).filter((x) => x.length > 2 && x.length < 40 && /\p{L}/u.test(x)))) {
+    if (list.length + n.length > 300) break;
+    list += (list ? ', ' : '') + n;
+  }
+  // os nomes por último: é a parte do contexto que mais pesa no Whisper
+  return list ? `${style} ${list}.` : style;
+}
+
+/** nomes dos itens escritos na nota ("Aluguel: R$ 1.200" → "Aluguel") */
+export const itemNames = (text: string) => [...text.matchAll(/^\s*(?:[-*•]\s*)?([^:=\n\d#/][^:=\n]{1,38}?)\s*[:=]/gm)].map((m) => m[1]);
 
 /** Gravador com medidor de nível e ditado ao vivo opcional. */
 export class Recorder {
@@ -208,12 +270,12 @@ export const audioProviders = (ps: AiProvider[]) =>
   [...ps].filter((p) => (AUDIO_KINDS as readonly string[]).includes(p.kind) && (p.apiKey || p.kind === 'custom')).sort((a, b) => AUDIO_KINDS.indexOf(a.kind as never) - AUDIO_KINDS.indexOf(b.kind as never));
 
 const TRANSCRIBE_MODEL: Record<string, string[]> = {
-  openai: ['gpt-4o-mini-transcribe', 'whisper-1'],
-  groq: ['whisper-large-v3-turbo', 'whisper-large-v3'],
+  openai: ['gpt-4o-transcribe', 'gpt-4o-mini-transcribe', 'whisper-1'],
+  groq: ['whisper-large-v3', 'whisper-large-v3-turbo'],
   mistral: ['voxtral-mini-latest'],
 };
 
-const extFor = (mime: string) => (mime.includes('mp4') || mime.includes('aac') ? 'm4a' : mime.includes('ogg') ? 'ogg' : 'webm');
+const extFor = (mime: string) => (mime.includes('wav') ? 'wav' : mime.includes('mp4') || mime.includes('aac') ? 'm4a' : mime.includes('ogg') ? 'ogg' : 'webm');
 
 function multipart(fields: Record<string, string>, file: { name: string; type: string; data: Uint8Array }) {
   const boundary = '----gcpcalc' + Math.random().toString(16).slice(2);
@@ -239,7 +301,7 @@ const toB64 = (u8: Uint8Array) => {
   return btoa(bin);
 };
 
-async function transcribeWith(p: AiProvider, audio: Uint8Array, mime: string, lang: Lang): Promise<string> {
+async function transcribeWith(p: AiProvider, audio: Uint8Array, mime: string, lang: Lang, prompt: string): Promise<string> {
   const cleanMime = mime.split(';')[0];
   if (p.kind === 'gemini') {
     const model = p.model && /gemini/.test(p.model) ? p.model : 'gemini-2.5-flash';
@@ -248,11 +310,12 @@ async function transcribeWith(p: AiProvider, audio: Uint8Array, mime: string, la
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          generationConfig: { temperature: 0 },
           contents: [
             {
               role: 'user',
               parts: [
-                { text: `Transcribe this audio verbatim in ${SPEECH_LANG[lang]}. Keep numbers as digits and currency as spoken. Reply with the transcript only.` },
+                { text: `Transcribe this audio verbatim in ${SPEECH_LANG[lang]}. Keep numbers as digits and currency as spoken. If there is no speech, reply with nothing. Spelling reference for names and amounts (do not copy it into the answer): "${prompt}". Reply with the transcript only.` },
                 { inline_data: { mime_type: cleanMime, data: toB64(audio) } },
               ],
             },
@@ -265,7 +328,7 @@ async function transcribeWith(p: AiProvider, audio: Uint8Array, mime: string, la
   let lastErr: unknown;
   for (const model of TRANSCRIBE_MODEL[p.kind] ?? ['whisper-1']) {
     try {
-      const mp = multipart({ model, language: lang, response_format: 'json' }, { name: `nota.${extFor(cleanMime)}`, type: cleanMime, data: audio });
+      const mp = multipart({ model, language: lang, response_format: 'json', temperature: '0', ...(p.kind !== 'mistral' && { prompt }) }, { name: `nota.${extFor(cleanMime)}`, type: cleanMime, data: audio });
       const headers: Record<string, string> = { 'Content-Type': mp.type };
       if (p.apiKey) headers.Authorization = `Bearer ${p.apiKey}`;
       const data = await json(await netFetch(`${base(p)}/audio/transcriptions`, { method: 'POST', headers, body: mp.body }));
@@ -277,16 +340,20 @@ async function transcribeWith(p: AiProvider, audio: Uint8Array, mime: string, la
   throw lastErr;
 }
 
+const plain = (x: string) => x.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+const echoes = (text: string, prompt: string) => plain(text).length > 12 && plain(prompt).includes(plain(text));
+
 /** Transcreve com o primeiro provedor que funcionar. */
-export async function transcribe(providers: AiProvider[], blob: Blob, lang: Lang): Promise<string> {
+export async function transcribe(providers: AiProvider[], blob: Blob, lang: Lang, prompt = voicePrompt(lang, [])): Promise<string> {
   const list = audioProviders(providers);
   if (!list.length) throw new Error('no-audio-provider');
   const audio = new Uint8Array(await blob.arrayBuffer());
   let lastErr: unknown;
   for (const p of list) {
     try {
-      const text = await transcribeWith(p, audio, blob.type || 'audio/webm', lang);
-      if (text) return text;
+      const text = await transcribeWith(p, audio, blob.type || 'audio/webm', lang, prompt);
+      // áudio sem fala: o Whisper às vezes devolve o próprio contexto, com valores que ninguém disse
+      if (text && !echoes(text, prompt)) return text;
     } catch (e) {
       lastErr = e;
     }

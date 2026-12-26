@@ -127,6 +127,8 @@ export interface Settings {
   lock?: import('./lock').LockConfig;
   /** manter o áudio na nota ao transcrever */
   keepAudio?: boolean;
+  /** transcrever sempre no aparelho, mesmo com IA configurada (o áudio não sai daqui) */
+  voiceOnDevice?: boolean;
   /** separadores e moeda automáticos ao digitar / dar Enter */
   autoFormat?: boolean;
   /** sugestões de variáveis, seções e funções enquanto digita */

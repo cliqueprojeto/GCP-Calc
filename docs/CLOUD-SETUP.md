@@ -8,6 +8,10 @@ O GCP-Calc guarda backups e o arquivo de sincronização numa **pasta oculta e e
 2. Escolha a conta no navegador e permita o acesso. A tela do Google mostra **GCP-Neuro Notas**: é o cadastro compartilhado entre os aplicativos da Gestão Cultural Pro, e cada app só mexe nos próprios arquivos.
 3. De volta ao app, defina a **frase-senha** (a mesma em todos os aparelhos). Ela nunca sai do aparelho e não pode ser recuperada.
 
+### Já usava o JSON?
+
+O Google guarda os dados de cada cadastro numa pasta oculta separada. Um aparelho com o JSON e outro com o login direto **não enxergam os mesmos dados**, mesmo com a mesma conta. No aparelho que usa o JSON, toque em **Passar para o login direto**: o app leva notas, pastas e backups para o login novo e não apaga nada do antigo.
+
 O restante deste guia é **opcional**, para quem prefere usar o próprio cliente OAuth. No app, ele fica em **Opções avançadas: usar meu próprio cliente OAuth**.
 
 ---
